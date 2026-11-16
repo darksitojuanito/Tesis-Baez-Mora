@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Monitoreo.Application\Monitoreo.Application.csproj" />
     <ProjectReference Include="..\Monitoreo.Domain\Monitoreo.Domain.csproj" />
     <PackageReference Include="Npgsql" Version="10.0.3" />

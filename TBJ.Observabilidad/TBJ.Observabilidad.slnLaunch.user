@@ -1,0 +1,31 @@
+[
+  {
+    "Name": "Nuevo perfil",
+    "Projects": [
+      {
+        "Path": "src\\Auth\\Auth.Api\\Auth.Api.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Generador\\Generador.Api\\Generador.Api.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Graficador\\Graficador.Api\\Graficador.Api.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\MensajesGateway\\MensajesGateway.Api\\MensajesGateway.Api.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\Monitoreo\\Monitoreo.Api\\Monitoreo.Api.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\UI\\CoreUI\\CoreUI.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

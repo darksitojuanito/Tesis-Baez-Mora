@@ -1,0 +1,38 @@
+{
+  "id": null,
+  "uid": "tbj-mobility-overview",
+  "title": "TBJ | Movilidad y observabilidad",
+  "tags": ["tbj", "mobility", "postgis"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "geomap",
+      "title": "Ubicaciones GPS recientes",
+      "datasource": { "type": "postgres", "uid": "postgis" },
+      "gridPos": { "h": 14, "w": 16, "x": 0, "y": 0 },
+      "targets": [{ "refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT occurred_at AS time, latitude, longitude, device_id AS metric, speed_kph FROM mobility_events WHERE $__timeFilter(occurred_at) ORDER BY occurred_at DESC LIMIT 500" }],
+      "options": { "view": { "id": "coords", "lat": -0.18, "lon": -78.49, "zoom": 11 }, "basemap": { "name": "CartoDB Positron", "type": "xyz", "url": "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", "attribution": "© OpenStreetMap contributors © CARTO" }, "layers": [{ "type": "markers", "name": "Eventos GPS", "config": { "location": { "mode": "coords", "latitude": "latitude", "longitude": "longitude" }, "style": { "size": { "fixed": 6 }, "color": { "fixed": "blue" } } }, "filterData": { "id": "byRefId", "options": "A" } }] }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Peticiones HTTP (collector)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+      "targets": [{ "refId": "A", "expr": "up", "legendFormat": "{{job}}" }]
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Alertas recientes",
+      "datasource": { "type": "postgres", "uid": "postgis" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
+      "targets": [{ "refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT occurred_at, severity, code, message, zone, acknowledged FROM monitoring_alerts WHERE $__timeFilter(occurred_at) ORDER BY occurred_at DESC LIMIT 100" }]
+    }
+  ]
+}

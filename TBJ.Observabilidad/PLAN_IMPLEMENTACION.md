@@ -24,6 +24,6 @@ Implementa y conserva la arquitectura aprobada de `TBJ.Observabilidad` en .NET 1
 
 - Todos los proyectos se agregan a la solución.
 - La configuración JSON es válida y todos los puertos coinciden.
-- No hay datos financieros ni referencias a la lógica de CoreFinanciero.
+- No hay datos financieros ni referencias a lógica financiera externa.
 - No se agregan migraciones EF.
 - La documentación identifica explícitamente los componentes que aún son demostrativos.

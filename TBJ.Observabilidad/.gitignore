@@ -1,0 +1,28 @@
+# .NET build output and binaries
+**/bin/
+**/obj/
+**/out/
+**/artifacts/
+**/TestResults/
+*.dll
+*.exe
+*.pdb
+*.cache
+
+# IDE and local caches
+.vs/
+**/.vs/
+.idea/
+**/.cache/
+**/Cache/
+
+# Codex local state and generated logs (keep PLAN_IMPLEMENTACION.md and launcher script)
+/.codex/
+**/.codex/
+.codex-cache/
+codex.log
+codex-*.log
+
+# OS files
+Thumbs.db
+Desktop.ini

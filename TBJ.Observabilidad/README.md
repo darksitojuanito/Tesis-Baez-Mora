@@ -17,7 +17,7 @@ Plataforma de observabilidad de movilidad basada en .NET 10, Kafka, OpenTelemetr
 | Kafka / Kafka externo / Kafka UI | 7410 / 7411 / 7412 |
 | OTLP gRPC / HTTP | 4317 / 4318 |
 
-Los puertos 7100–7105 y 5435–7412 se eligieron tras comparar las declaraciones del repositorio CoreFinanciero. Esa revisión no comprueba qué procesos están escuchando actualmente en Windows; si un puerto estuviera ocupado, cámbialo en el `ports` correspondiente y en el perfil local.
+Los puertos son parte de la topología local aprobada. La configuración no comprueba qué procesos están escuchando actualmente en Windows; si un puerto estuviera ocupado, cámbialo en el `ports` correspondiente y en el perfil local.
 
 ## Requisitos
 
@@ -65,6 +65,19 @@ Ejecuta en orden `database/scripts/01_init_extensions.sql`, `02_schema.sql` y `0
 - Kafka UI: <http://localhost:7412>.
 - OpenTelemetry Collector recibe OTLP gRPC/HTTP en `4317`/`4318`.
 - Los servicios Docker resuelven dependencias usando nombres de servicio Docker; las aplicaciones locales usan `localhost` según `appsettings.Development.json`.
+- Graficador consulta Prometheus, Tempo y Loki únicamente por sus endpoints HTTP configurados; no lee sus bases internas.
+
+## Rutas API principales
+
+| Servicio | Rutas |
+|---|---|
+| Auth | `POST /api/auth/token` (demo), `GET /api/auth/validate` |
+| Generador | `POST /api/simulations` (`X-Event-Count`, `X-Concurrency`, `X-Interval-Ms` opcionales) |
+| MensajesGateway | `POST /api/events`, `GET /api/messages/next` (inspección diagnóstica) |
+| Monitoreo | `GET /api/alerts`, `POST /api/alerts/{id}/acknowledge` |
+| Graficador | `GET /api/geo/events`, `GET /api/observability/{prometheus,tempo,loki}` |
+
+La cuenta demo es `demo` / `tbj-local-demo`. Las rutas de operación requieren JWT Bearer; `GET /health` permanece abierto para comprobaciones básicas. El mapa de CoreUI muestra un plano esquemático; Grafana tiene un panel Geomap conectado a PostGIS para cartografía.
 
 ## Comando para continuar con Codex
 
@@ -76,6 +89,8 @@ El plan ejecutable está en `PLAN_IMPLEMENTACION.md`. Desde PowerShell, en la ra
 
 El script invoca `codex exec` con ese plan y el directorio del repositorio. Requiere que Codex CLI esté instalado e iniciado; también puede abrirse esta carpeta directamente en Codex y pedirle que siga `PLAN_IMPLEMENTACION.md`.
 
-## Límites de esta primera entrega
+La bitácora de decisiones, componentes, puertos y límites actuales está en `IMPLEMENTACION_TBJ.md`.
 
-La solución deja configurados los seis hosts, endpoints base, persistencia SQL, topología Docker y pipeline OTLP. Antes de usarla como despliegue productivo se deben completar y endurecer las reglas de negocio específicas, la autenticación de usuarios/roles, la retención y control de acceso de Grafana, las credenciales de infraestructura y la estrategia de resiliencia de Kafka.
+## Límites y componentes demostrativos
+
+La solución deja configurados los seis hosts, endpoints base, persistencia SQL, topología Docker y pipeline OTLP. El usuario `demo`, la clave JWT local, las credenciales de PostgreSQL/Grafana, los datos semilla, las reglas de velocidad, el mapa esquemático de CoreUI y los paneles de Grafana son demostrativos y no son secretos ni configuración productiva. Antes de usarla como despliegue productivo se deben completar y endurecer las reglas de negocio específicas, la autenticación de usuarios/roles, la retención y control de acceso de Grafana, las credenciales de infraestructura y la estrategia de resiliencia de Kafka.

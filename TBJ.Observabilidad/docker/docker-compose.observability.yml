@@ -62,7 +62,7 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: tbj_local_dev
       GF_USERS_ALLOW_SIGN_UP: "false"
-    volumes: ["./grafana/provisioning:/etc/grafana/provisioning:ro", "grafana-data:/var/lib/grafana"]
+    volumes: ["./grafana/provisioning:/etc/grafana/provisioning:ro", "./grafana/dashboards:/var/lib/grafana/dashboards:ro", "grafana-data:/var/lib/grafana"]
     ports: ["7401:3000"]
     networks: [tbj-observability-net]
 volumes:

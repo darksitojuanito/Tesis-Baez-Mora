@@ -1,7 +1,129 @@
-﻿@page "/"
+@page "/"
+@rendermode InteractiveServer
+@inject IHttpClientFactory Clients
+@inject IConfiguration Config
 
-<PageTitle>Home</PageTitle>
+<PageTitle>TBJ Observabilidad</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="dashboard-header">
+    <div><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>Observabilidad de movilidad</h1><p>Simulación, alertas y posiciones GPS en una vista.</p></div>
+    <a class="grafana-link" href="@GrafanaUrl" target="_blank" rel="noreferrer">Abrir Grafana ↗</a>
+</div>
 
-Welcome to your new app.
+@if (string.IsNullOrWhiteSpace(accessToken))
+{
+    <section class="panel login-panel">
+        <p class="eyebrow">ACCESO DE DEMOSTRACIÓN</p><h2>Inicia sesión para operar el panel</h2>
+        <label>Usuario <input @bind="username" autocomplete="username" /></label>
+        <label>Contraseña <input type="password" @bind="password" autocomplete="current-password" /></label>
+        <button @onclick="Login" disabled="busy">Iniciar sesión</button>
+        <p class="muted">Credenciales locales: <code>demo</code> / <code>tbj-local-demo</code>.</p>
+    </section>
+}
+
+<div class="dashboard-grid">
+    <section class="panel simulation">
+        <p class="eyebrow">GENERADOR SINTÉTICO</p><h2>Probar flujo de telemetría</h2>
+        <label>Cantidad de eventos <input type="number" min="1" max="10000" @bind="count" /></label>
+        <label>Concurrencia <input type="number" min="1" max="100" @bind="concurrency" /></label>
+        <button @onclick="RunSimulation" disabled="@(busy || string.IsNullOrWhiteSpace(accessToken))">@(busy ? "Enviando…" : "Iniciar simulación")</button>
+        @if (!string.IsNullOrWhiteSpace(message)) { <p class="feedback">@message</p> }
+    </section>
+    <section class="panel stats"><p class="eyebrow">DATOS GEOESPACIALES</p><h2>@events.Count</h2><p>eventos recientes disponibles</p><button class="secondary" @onclick="Refresh" disabled="@(busy || string.IsNullOrWhiteSpace(accessToken))">Actualizar mapa de eventos</button></section>
+</div>
+
+<section class="panel"><div class="section-title"><div><p class="eyebrow">ALERTAS TEMPRANAS</p><h2>Monitoreo</h2></div><button class="secondary" @onclick="Refresh" disabled="@(busy || string.IsNullOrWhiteSpace(accessToken))">Actualizar</button></div>
+    @if (alerts.Count == 0) { <p class="muted">No hay alertas disponibles o Monitoreo aún no respondió.</p> }
+    else { <div class="table-wrap"><table><thead><tr><th>Severidad</th><th>Mensaje</th><th>Zona</th><th>Fecha UTC</th><th>Estado</th></tr></thead><tbody>@foreach (var alert in alerts) { <tr><td><span class="badge @alert.Severity">@alert.Severity</span></td><td>@alert.Message</td><td>@alert.Zone</td><td>@alert.OccurredAt.ToString("yyyy-MM-dd HH:mm:ss")</td><td>@(alert.Acknowledged ? "Reconocida" : "Abierta")</td></tr> }</tbody></table></div> }
+</section>
+
+<section class="panel"><div class="section-title"><div><p class="eyebrow">ÚLTIMAS POSICIONES</p><h2>Eventos GPS</h2></div></div>
+    @if (events.Count > 0)
+    {
+        <div class="geo-map" role="img" aria-label="Vista esquemática de las ubicaciones GPS recientes">
+            <span class="map-label map-north">NORTE</span><span class="map-label map-centre">CENTRO</span><span class="map-label map-south">SUR</span>
+            @foreach (var point in events) { <span class="map-point" title="@point.DeviceId · @point.Zone" style="@PointStyle(point)"></span> }
+        </div>
+        <p class="muted map-caption">Vista esquemática, no es cartografía de calles. Las posiciones usan las coordenadas recibidas.</p>
+    }
+    @if (events.Count == 0) { <p class="muted">Genera eventos o inicia los servicios y actualiza.</p> }
+    else { <div class="table-wrap"><table><thead><tr><th>Dispositivo</th><th>Ruta</th><th>Coordenadas</th><th>Velocidad</th><th>Zona</th><th>Fecha UTC</th></tr></thead><tbody>@foreach (var ev in events) { <tr><td>@ev.DeviceId</td><td>@ev.RouteId</td><td>@ev.Latitude.ToString("F5"), @ev.Longitude.ToString("F5")</td><td>@ev.SpeedKph.ToString("F1") km/h</td><td>@ev.Zone</td><td>@ev.OccurredAt.ToString("yyyy-MM-dd HH:mm:ss")</td></tr> }</tbody></table></div> }
+</section>
+
+@code {
+    private int count = 100;
+    private int concurrency = 10;
+    private string username = "demo";
+    private string password = string.Empty;
+    private string? accessToken;
+    private bool busy;
+    private string? message;
+    private string? GrafanaUrl => Config["ApiUrls:Grafana"];
+    private List<AlertRow> alerts = [];
+    private List<EventRow> events = [];
+
+    protected override async Task OnInitializedAsync() => await Refresh();
+
+    private async Task Login()
+    {
+        busy = true; message = null;
+        try
+        {
+            var response = await Clients.CreateClient("auth").PostAsJsonAsync("/api/auth/token", new { Username = username, Password = password });
+            if (!response.IsSuccessStatusCode) { message = "Credenciales incorrectas o servicio Auth no disponible."; return; }
+            var token = await response.Content.ReadFromJsonAsync<TokenResponse>();
+            accessToken = token?.AccessToken;
+            message = "Sesión iniciada.";
+            await Refresh();
+        }
+        catch (Exception ex) { message = $"No se pudo iniciar sesión: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    private async Task RunSimulation()
+    {
+        if (string.IsNullOrWhiteSpace(accessToken)) { message = "Inicia sesión antes de iniciar el simulador."; return; }
+        busy = true; message = null;
+        try
+        {
+            var client = AuthorizedClient("generador");
+            var response = await client.PostAsJsonAsync("/api/simulations", new { Count = count, Concurrency = concurrency });
+            message = response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync() : $"Generador respondió {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}";
+            if (response.IsSuccessStatusCode) await Task.Delay(700);
+            await Refresh();
+        }
+        catch (Exception ex) { message = $"No se pudo conectar con Generador: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    private async Task Refresh()
+    {
+        if (string.IsNullOrWhiteSpace(accessToken)) return;
+        busy = true;
+        try
+        {
+            alerts = await AuthorizedClient("monitoreo").GetFromJsonAsync<List<AlertRow>>("/api/alerts?limit=100") ?? [];
+            events = await AuthorizedClient("graficador").GetFromJsonAsync<List<EventRow>>("/api/geo/events?limit=500") ?? [];
+        }
+        catch (Exception ex) { message = $"No fue posible cargar datos: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    private HttpClient AuthorizedClient(string name)
+    {
+        var client = Clients.CreateClient(name);
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        return client;
+    }
+
+    private static string PointStyle(EventRow point)
+    {
+        var left = Math.Clamp((point.Longitude + 78.60) / 0.20 * 100, 2, 98);
+        var top = Math.Clamp((-0.10 - point.Latitude) / 0.20 * 100, 2, 98);
+        return FormattableString.Invariant($"left:{left:F2}%;top:{top:F2}%");
+    }
+
+    private sealed record AlertRow(Guid AlertId, string Severity, string Message, string? Zone, DateTime OccurredAt, bool Acknowledged);
+    private sealed record EventRow(Guid EventId, string DeviceId, string RouteId, DateTime OccurredAt, double Latitude, double Longitude, double SpeedKph, string Zone);
+    private sealed record TokenResponse(string AccessToken, string TokenType, DateTime ExpiresAtUtc);
+}

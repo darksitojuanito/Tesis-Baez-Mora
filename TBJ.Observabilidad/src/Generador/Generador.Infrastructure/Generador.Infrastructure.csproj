@@ -9,6 +9,5 @@
   <ItemGroup>
     <ProjectReference Include="..\Generador.Application\Generador.Application.csproj" />
     <ProjectReference Include="..\Generador.Domain\Generador.Domain.csproj" />
-    <PackageReference Include="Confluent.Kafka" Version="2.16.0" />
   </ItemGroup>
 </Project>

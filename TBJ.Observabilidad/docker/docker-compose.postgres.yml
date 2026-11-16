@@ -1,0 +1,27 @@
+name: tbj-postgres
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: tbj-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tbj_observabilidad
+      POSTGRES_USER: tbj
+      POSTGRES_PASSWORD: tbj_local_dev
+    ports:
+      - "5435:5432"
+    volumes:
+      - tbj-postgres-data:/var/lib/postgresql/data
+      - ../database/scripts:/docker-entrypoint-initdb.d:ro
+    networks: [tbj-postgres-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tbj -d tbj_observabilidad"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+volumes:
+  tbj-postgres-data:
+networks:
+  tbj-postgres-net:
+    name: tbj-postgres-net
+    driver: bridge

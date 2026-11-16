@@ -1,0 +1,6 @@
+@Generador.Api_HostAddress = http://localhost:5075
+
+GET {{Generador.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

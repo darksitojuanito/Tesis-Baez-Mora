@@ -1,0 +1,47 @@
+name: tbj-apps
+services:
+  auth-api:
+    build:
+      context: ..
+      dockerfile: src/Auth/Auth.Api/Dockerfile
+    ports: ["7100:8080"]
+    networks: [apps-net, observability-net]
+  generador-api:
+    build:
+      context: ..
+      dockerfile: src/Generador/Generador.Api/Dockerfile
+    ports: ["7101:8080"]
+    depends_on: [mensajesgateway-api]
+    networks: [apps-net, observability-net]
+  mensajesgateway-api:
+    build:
+      context: ..
+      dockerfile: src/MensajesGateway/MensajesGateway.Api/Dockerfile
+    ports: ["7102:8080"]
+    networks: [apps-net, observability-net]
+  monitoreo-api:
+    build:
+      context: ..
+      dockerfile: src/Monitoreo/Monitoreo.Api/Dockerfile
+    ports: ["7103:8080"]
+    networks: [apps-net, observability-net]
+  graficador-api:
+    build:
+      context: ..
+      dockerfile: src/Graficador/Graficador.Api/Dockerfile
+    ports: ["7104:8080"]
+    networks: [apps-net, observability-net]
+  coreui:
+    build:
+      context: ..
+      dockerfile: src/UI/CoreUI/Dockerfile
+    ports: ["7105:8080"]
+    depends_on: [auth-api, generador-api, monitoreo-api, graficador-api]
+    networks: [apps-net, observability-net]
+networks:
+  apps-net:
+    name: tbj-apps-net
+    driver: bridge
+  observability-net:
+    name: tbj-observability-net
+    external: true

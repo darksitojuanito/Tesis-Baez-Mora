@@ -14,6 +14,7 @@
 - Graficador: expone posiciones GPS y proxy de consultas para Prometheus, Tempo y Loki.
 - CoreUI: login, simulación, alertas, tabla de eventos y mapa esquemático; enlace a Grafana.
 - SQL puro en `database/scripts/`; sin migraciones EF. Compose separados para PostGIS, observabilidad y las aplicaciones; Collector y provisioning de Grafana con Prometheus, Loki, Tempo y PostGIS.
+- Base separada por dominios: `telemetry`, `monitoring`, `simulation`, `reporting` e `infra`; eventos idempotentes, alertas deduplicadas y ejecuciones de simulación trazables.
 - Comando de Codex disponible en `scripts/codex-implementar.ps1`, guiado por `PLAN_IMPLEMENTACION.md`.
 
 ## Puertos registrados
@@ -49,4 +50,44 @@ En las opciones de desarrollo, correr APIs en el rango 7100–7105. Las migracio
 - El mapa de CoreUI es un plano esquemático; Grafana usa el panel Geomap para cartografía con conexión al PostGIS.
 - Las tolerancias de umbral, retención de telemetría y reglas de anomalías necesitan validación con datos del proyecto de titulación.
 - Los Compose permiten inicio separado, pero `docker-compose.apps.yml` requiere que las redes externas PostGIS y observabilidad ya existan. Por ello se inicia después de los otros dos.
-- No se ejecutaron restore/build ni Docker Compose en esta entrega; la disponibilidad de paquetes e imágenes y compatibilidad en el host debe confirmarse al levantar localmente.
+- En la entrega inicial no se ejecutaron restore/build ni Docker Compose; la validación de integración se registra en la actualización siguiente.
+
+## Actualización de recuperación e integración — 28 de noviembre de 2026
+
+- Se reconstruyó una instancia local de `tbj_observabilidad` en PostGIS por el puerto `5435`; contiene el esquema y filas demo. No había evidencia de un respaldo de los datos borrados.
+- CoreUI ahora ofrece las pestañas Estado general, Generación de datos y Visualización. El estado consulta `/health` en las cinco APIs. En generación, nombre, apellido, IP y tipo de dispositivo se seleccionan por separado; visualización permite elegir mapa, tabla, ambos o abrir Grafana.
+- Los eventos incluyen nombre, apellido, IP y tipo de dispositivo. El Gateway aplica HMAC-SHA-256 antes de publicar a Kafka por defecto; `POST /api/events` también sirve para los envíos de apps móviles autenticadas.
+- Se probó el flujo de generación y el ingreso móvil a través de Kafka hasta PostGIS; los tres valores personales probados quedaron almacenados como hashes de 64 caracteres.
+- Se corrigieron las cadenas de conexión para utilizar PostGIS en local y Docker, y se verificaron los cuatro datasources de Grafana.
+- `dotnet build` finalizó con cero advertencias y cero errores; los tres archivos Compose pasaron validación y las rutas principales respondieron durante la comprobación de integración.
+
+## Actualización de acceso y experiencia de usuario — 28 de noviembre de 2026
+
+- Se separó el acceso en `/login`; la portada muestra el estado de los microservicios y el menú lateral conserva Estado general, Generación de datos y Visualización.
+- Se aplicó a CoreUI una adaptación de la hoja `CoreFinanciero/src/UI/CoreUI.Shared/wwwroot/css/site.css`: paleta, fondos, tipografía, superficies, controles y estilo de tabla. Se mantuvieron las clases/componentes propios de TBJ.
+- Generación ahora explica cantidad (total), concurrencia (solicitudes al mismo tiempo) e intervalo (pausa por tarea). Conserva los checks de campos y anonimización, y muestra un toast animado con la cantidad aceptada y el identificador de simulación. La interfaz indica que la escritura en PostGIS es asíncrona.
+- Visualización pagina los eventos en grupos de 25; el desplazamiento horizontal queda dentro de la tabla y los valores hash se abrevian en pantalla.
+- Auth en configuración local y Docker usa la cuenta `Superadmin` / `Passw0rd`; se eliminó la antigua referencia a `demo` / `tbj-local-demo` del README.
+- Grafana provisiona esa misma cuenta en Compose. La instancia actualmente activa se verificó y se actualizó mediante su API Admin sin reinicio; se comprobó el nuevo inicio de sesión. PostgreSQL conserva `tbj` / `tbj_local_dev` y los componentes que no implementan autenticación no recibieron credenciales inventadas.
+- En esta actualización no se levantó, reconstruyó ni reinició ningún contenedor. Los contenedores de aplicaciones no estaban en ejecución, así que los ajustes de Auth en Compose/appsettings se aplicarán cuando se inicien manualmente.
+- CoreUI compiló aisladamente con cero advertencias y cero errores; los cuatro appsettings revisados son JSON válido y `git diff --check` no encontró errores de espacios.
+- La compilación de toda la solución chocó con archivos DLL bloqueados por procesos locales ya activos (Auth, Generador, Gateway, Monitoreo, Graficador y CoreUI). Se interrumpió la compilación sin cerrar esos procesos. No se ejecutaron pruebas ni comandos Compose.
+- Si quedan procesos .NET locales ejecutando una versión anterior, Auth mantendrá en memoria la configuración con la que arrancó; será necesario reiniciar manualmente ese proceso para usar la nueva credencial. Los contenedores de aplicaciones siguen detenidos.
+
+## Ajuste de ruta de entrada — 28 de noviembre de 2026
+
+- Se protegió la ruta `/`: sin una sesión JWT navega inmediatamente a `/login`, que sigue siendo una página independiente. Tras iniciar sesión vuelve a `/` y muestra el panel general.
+- Se agregó en login una bitácora visible de CoreUI por sesión (intento, URL de Auth, resultado HTTP y excepciones de red), más registro estructurado con `ILogger`. No incluye contraseña ni JWT.
+- Al diagnosticar, `localhost:7100` (Auth) y `localhost:7105` (CoreUI) rechazaban la conexión; no había servicios escuchando en esos puertos. La UI ahora identifica la URL de Auth y muestra un error/registro explícito si no puede conectar o si las credenciales son rechazadas. No se iniciaron servicios ni contenedores.
+
+## Corrección de sesión y trazas de autenticación — 28 de noviembre de 2026
+
+- La respuesta HTTP 200 y la emisión del token llegaban correctamente, pero la navegación perdía la sesión porque cada página montaba su propio límite `InteractiveServer`. Se movió el modo interactivo a `Routes` y se retiró de las páginas individuales para compartir el `SessionState` durante navegación interna.
+- Auth registra en su logger las solicitudes, credenciales rechazadas y JWT emitidos con hora de expiración. Por seguridad no escribe el valor bearer en el log; CoreUI recibe el token en la respuesta HTTP y lo mantiene en la sesión.
+- CoreUI y Auth.Api compilaron aisladamente con cero advertencias y cero errores. No se iniciaron ni reiniciaron procesos ni contenedores.
+
+## Preparación reproducible para cambio de equipo — 28 de noviembre de 2026
+
+- Se añadió `scripts/iniciar-entorno.ps1`: verifica Docker Desktop/Compose, inicia PostgreSQL/PostGIS, espera healthcheck, reaplica SQL en orden, levanta Kafka/observabilidad y comprueba endpoints. `-WithApps` construye e inicia las APIs/CoreUI; por defecto solo inicia infraestructura. Nunca elimina volúmenes.
+- Se añadieron `scripts/exportar-bdd.ps1` y `scripts/importar-bdd.ps1` para mover la base real entre equipos. Restaurar exige `-ConfirmOverwrite` porque reemplaza objetos existentes; los dumps y la carpeta `backups/` quedan fuera de Git.
+- README documenta requisitos, comandos y orden de migración. Los tres Compose pasaron `docker compose config --quiet`; los scripts PowerShell pasaron análisis sintáctico. No se ejecutaron scripts SQL ni se inició/reinició contenedor alguno.

@@ -1,0 +1,111 @@
+@page "/login"
+@layout LoginLayout
+@inject IHttpClientFactory Clients
+@inject SessionState Session
+@inject CoreUiLogBuffer UiLogs
+@inject ILogger<Login> Logger
+@inject NavigationManager Navigation
+
+<PageTitle>Iniciar sesión | TBJ Observabilidad</PageTitle>
+<section class="login-card">
+    <p class="eyebrow">ACCESO SEGURO</p>
+    <h1>Bienvenido</h1>
+    <p class="login-description">Ingresa a la plataforma para generar eventos y consultar la telemetría.</p>
+    <form @onsubmit="SubmitLogin" @onsubmit:preventDefault>
+        <label for="username">Usuario</label>
+        <input id="username" @bind="username" autocomplete="username" required />
+        <label for="password">Contraseña</label>
+        <input id="password" type="password" @bind="password" autocomplete="current-password" required />
+        <button class="button button-primary login-submit" type="submit" disabled="@busy">@(busy ? "Validando…" : "Iniciar sesión")</button>
+    </form>
+    @if (!string.IsNullOrWhiteSpace(error)) { <p class="login-error" role="alert">@error</p> }
+    <p class="login-hint">Cuenta local: <strong>Superadmin</strong>. Consulta README para las credenciales de desarrollo.</p>
+    <section class="login-diagnostics" aria-live="polite">
+        <div class="diagnostics-heading"><div><p class="eyebrow">COREUI</p><h2>Actividad de inicio de sesión</h2></div><button type="button" class="button button-outline button-small" @onclick="ClearLogs">Limpiar</button></div>
+        @if (UiLogs.Entries.Count == 0)
+        {
+            <p class="diagnostics-empty">Los intentos y errores de conexión aparecerán aquí.</p>
+        }
+        else
+        {
+            <ul class="diagnostics-list">
+                @foreach (var item in UiLogs.Entries.Reverse())
+                {
+                    <li><time datetime="@item.Timestamp.ToString("O")">@item.Timestamp.ToString("HH:mm:ss")</time><span class="diagnostic-level @item.Level.ToLowerInvariant()">@item.Level</span><span>@item.Message</span></li>
+                }
+            </ul>
+        }
+    </section>
+</section>
+
+@code {
+    private string username = "Superadmin";
+    private string password = string.Empty;
+    private string? error;
+    private bool busy;
+
+    protected override void OnInitialized()
+    {
+        if (Session.AccessToken is not null) Navigation.NavigateTo("/");
+    }
+
+    private async Task SubmitLogin()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        RecordLog("INFO", "Intento de autenticación iniciado.");
+        try
+        {
+            var authClient = Clients.CreateClient("Auth");
+            RecordLog("INFO", $"Conectando con Auth en {authClient.BaseAddress}.");
+            using var response = await authClient.PostAsJsonAsync("/api/auth/token", new { Username = username, Password = password });
+            if (!response.IsSuccessStatusCode)
+            {
+                var status = (int)response.StatusCode;
+                error = response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                    ? "Auth rechazó las credenciales. Revisa el usuario y contraseña configurados en Auth."
+                    : $"Auth respondió con HTTP {status}. Revisa la actividad registrada abajo.";
+                RecordLog("WARN", $"Auth respondió HTTP {status}; no se creó una sesión.");
+                return;
+            }
+            var token = await response.Content.ReadFromJsonAsync<TokenResponse>();
+            if (string.IsNullOrWhiteSpace(token?.AccessToken))
+            {
+                error = "Auth respondió sin un token válido. Intenta nuevamente.";
+                RecordLog("ERROR", "Auth respondió con éxito, pero el cuerpo no contenía AccessToken.");
+                return;
+            }
+            Session.AccessToken = token.AccessToken;
+            Session.Username = username;
+            RecordLog("INFO", $"Autenticación correcta. Token válido hasta {token.ExpiresAtUtc.ToLocalTime():HH:mm:ss}.");
+            Logger.LogInformation("CoreUI autenticó correctamente al usuario {Username}; no se registra el JWT.", username);
+            Navigation.NavigateTo("/");
+        }
+        catch (HttpRequestException ex)
+        {
+            error = $"CoreUI no pudo conectar con Auth ({Clients.CreateClient("Auth").BaseAddress}). Comprueba que Auth esté iniciado y que su URL coincida con el entorno de CoreUI.";
+            RecordLog("ERROR", $"Error de conexión con Auth: {ex.Message}");
+            Logger.LogError(ex, "CoreUI no pudo conectar con el servicio Auth.");
+        }
+        catch (Exception ex)
+        {
+            error = $"No fue posible completar el login: {ex.Message}";
+            RecordLog("ERROR", $"Error no controlado durante login: {ex.GetType().Name}: {ex.Message}");
+            Logger.LogError(ex, "Error no controlado durante el inicio de sesión en CoreUI.");
+        }
+        finally { busy = false; }
+    }
+
+    private void RecordLog(string level, string message)
+    {
+        UiLogs.Add(level, message);
+        if (level == "ERROR") Logger.LogError("Login: {Message}", message);
+        else if (level == "WARN") Logger.LogWarning("Login: {Message}", message);
+        else Logger.LogInformation("Login: {Message}", message);
+    }
+
+    private void ClearLogs() => UiLogs.Clear();
+
+    private sealed record TokenResponse(string AccessToken, string TokenType, DateTime ExpiresAtUtc);
+}

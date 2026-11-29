@@ -1,14 +1,16 @@
 using CoreUI.Components;
+using CoreUI;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+builder.Services.AddScoped<SessionState>();
+builder.Services.AddScoped<CoreUiLogBuffer>();
 foreach (var api in new[] { "Auth", "Generador", "Gateway", "Monitoreo", "Graficador" })
 {
-    var name = api.ToLowerInvariant();
-    builder.Services.AddHttpClient(name, client => client.BaseAddress = new Uri(builder.Configuration[$"ApiUrls:{api}"]!));
+    builder.Services.AddHttpClient(api, client => client.BaseAddress = new Uri(builder.Configuration[$"ApiUrls:{api}"]!));
 }
 
 var app = builder.Build();

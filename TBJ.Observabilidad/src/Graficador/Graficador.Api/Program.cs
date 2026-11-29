@@ -1,7 +1,10 @@
 using Npgsql;
+using Graficador.Application.Ports;
+using Graficador.Infrastructure;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
@@ -11,11 +14,20 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.Services.AddOpenApi();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo { Title = "TBJ Graficador API", Version = "v1" });
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme { Name = "Authorization", Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT", In = ParameterLocation.Header, Description = "Pega el JWT sin la palabra Bearer." });
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", document)] = [] });
+});
+builder.Services.AddControllers();
 var jwt = builder.Configuration.GetSection("Jwt");
 var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt["SigningKey"]!));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o => o.TokenValidationParameters = new TokenValidationParameters { ValidateIssuer = true, ValidIssuer = jwt["Issuer"], ValidateAudience = true, ValidAudience = jwt["Audience"], ValidateIssuerSigningKey = true, IssuerSigningKey = signingKey, ValidateLifetime = true });
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(builder.Configuration.GetConnectionString("Postgres")!));
+builder.Services.AddScoped<IGeoEventQuery, PostgresGeoEventQuery>();
 foreach (var signal in new[] { "Prometheus", "Tempo", "Loki" })
 {
     var key = signal + "Url";
@@ -26,19 +38,13 @@ builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService(builder.
     .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!)));
 builder.Logging.AddOpenTelemetry(o => { o.IncludeFormattedMessage = true; o.IncludeScopes = true; o.AddOtlpExporter(x => x.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!)); });
 var app = builder.Build();
+app.UseSwagger();
+app.UseSwaggerUI();
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapControllers();
 app.MapOpenApi();
 app.MapGet("/health", () => Results.Ok(new { service = "Graficador", status = "healthy" }));
-app.MapGet("/api/geo/events", async (NpgsqlDataSource db, int? limit, CancellationToken ct) =>
-{
-    var events = new List<object>();
-    await using var cmd = db.CreateCommand("SELECT event_id, device_id, route_id, occurred_at, latitude, longitude, speed_kph, zone FROM mobility_events ORDER BY occurred_at DESC LIMIT @limit");
-    cmd.Parameters.AddWithValue("limit", Math.Clamp(limit ?? 500, 1, 5000));
-    await using var reader = await cmd.ExecuteReaderAsync(ct);
-    while (await reader.ReadAsync(ct)) events.Add(new { eventId = reader.GetGuid(0), deviceId = reader.GetString(1), routeId = reader.GetString(2), occurredAt = reader.GetDateTime(3), latitude = reader.GetDouble(4), longitude = reader.GetDouble(5), speedKph = reader.GetDouble(6), zone = reader.GetString(7) });
-    return Results.Ok(events);
-}).RequireAuthorization();
 app.MapGet("/api/observability/prometheus", async (IHttpClientFactory clients, CancellationToken ct) => await Proxy(clients.CreateClient("prometheus"), "/api/v1/query?query=up", ct)).RequireAuthorization();
 app.MapGet("/api/observability/tempo", async (IHttpClientFactory clients, CancellationToken ct) => await Proxy(clients.CreateClient("tempo"), "/api/search?limit=20", ct)).RequireAuthorization();
 app.MapGet("/api/observability/loki", async (IHttpClientFactory clients, CancellationToken ct) => await Proxy(clients.CreateClient("loki"), "/loki/api/v1/query?query=%7Bservice_name%3D~%22tbj.*%22%7D", ct)).RequireAuthorization();

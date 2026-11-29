@@ -50,15 +50,19 @@ public sealed class KafkaTelemetryWorker(IConfiguration configuration, NpgsqlDat
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await using var insert = new NpgsqlCommand("""
-            INSERT INTO mobility_events(event_id, device_id, route_id, occurred_at, latitude, longitude, speed_kph, zone, payload)
-            VALUES (@id, @device, @route, @at, @lat, @lon, @speed, @zone, @payload::jsonb)
+            INSERT INTO telemetry.mobility_events(event_id, simulation_id, device_id, route_id, occurred_at, latitude, longitude, speed_kph, zone, first_name, last_name, ip_address, device_type, source, payload)
+            VALUES (@id, @simulation, @device, @route, @at, @lat, @lon, @speed, @zone, @first, @last, @ip, @deviceType, @source, @payload::jsonb)
             ON CONFLICT (event_id) DO NOTHING
             """, conn, tx);
-        insert.Parameters.AddWithValue("id", item.EventId); insert.Parameters.AddWithValue("device", item.DeviceId);
+        insert.Parameters.AddWithValue("id", item.EventId); insert.Parameters.AddWithValue("simulation", (object?)item.SimulationId ?? DBNull.Value); insert.Parameters.AddWithValue("device", item.DeviceId);
         insert.Parameters.AddWithValue("route", item.RouteId); insert.Parameters.AddWithValue("at", item.OccurredAt);
         insert.Parameters.AddWithValue("lat", item.Latitude); insert.Parameters.AddWithValue("lon", item.Longitude);
-        insert.Parameters.AddWithValue("speed", item.SpeedKph); insert.Parameters.AddWithValue("zone", item.Zone);
+        insert.Parameters.AddWithValue("speed", item.SpeedKph); insert.Parameters.AddWithValue("zone", item.Zone); insert.Parameters.AddWithValue("source", item.Source);
         insert.Parameters.AddWithValue("payload", JsonSerializer.Serialize(item));
+        insert.Parameters.AddWithValue("first", (object?)item.FirstName ?? DBNull.Value);
+        insert.Parameters.AddWithValue("last", (object?)item.LastName ?? DBNull.Value);
+        insert.Parameters.AddWithValue("ip", (object?)item.IpAddress ?? DBNull.Value);
+        insert.Parameters.AddWithValue("deviceType", (object?)item.DeviceType ?? DBNull.Value);
         var inserted = await insert.ExecuteNonQueryAsync(ct);
         if (inserted == 0)
         {
@@ -71,8 +75,9 @@ public sealed class KafkaTelemetryWorker(IConfiguration configuration, NpgsqlDat
         if (severity is not null)
         {
             await using var alert = new NpgsqlCommand("""
-                INSERT INTO monitoring_alerts(event_id, severity, code, message, zone, occurred_at)
+                INSERT INTO monitoring.alerts(event_id, severity, code, message, zone, occurred_at)
                 VALUES (@id, @severity, 'SPEED_THRESHOLD', @message, @zone, @at)
+                ON CONFLICT (event_id, code) DO NOTHING
                 """, conn, tx);
             alert.Parameters.AddWithValue("id", item.EventId); alert.Parameters.AddWithValue("severity", severity);
             alert.Parameters.AddWithValue("message", $"Device {item.DeviceId} speed {item.SpeedKph:F1} km/h");

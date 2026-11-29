@@ -1,0 +1,133 @@
+@page "/generacion"
+@implements IDisposable
+@inject IHttpClientFactory Clients
+@inject SessionState Session
+
+<PageTitle>Generación de datos | TBJ</PageTitle>
+<div class="dashboard-header">
+    <div><p class="eyebrow">DATOS SINTÉTICOS</p><h1>Generación de datos</h1><p>Configura el volumen, ritmo y campos de los eventos de movilidad.</p></div>
+</div>
+@if (Session.AccessToken is null)
+{
+    <section class="panel auth-notice"><span class="notice-icon">i</span><div><strong>Inicia sesión para generar eventos.</strong><p>El acceso se realiza desde una pantalla separada.</p></div><a class="button button-outline" href="/login">Ir al login</a></section>
+}
+<section class="panel generation-panel">
+    <div class="section-heading"><div><p class="eyebrow">PARÁMETROS</p><h2>Configura la generación</h2></div></div>
+    <div class="generation-controls">
+        <label class="field-control" for="event-count"><span>Cantidad</span><input id="event-count" type="number" min="1" max="10000" @bind="count" disabled="@busy"/><small>Total de eventos que se intentarán generar. Ejemplo: 134 crea 134 eventos.</small></label>
+        <label class="field-control" for="event-concurrency"><span>Concurrencia</span><input id="event-concurrency" type="number" min="1" max="100" @bind="concurrency" disabled="@busy"/><small>Solicitudes simultáneas al Gateway. 10 procesa hasta 10 eventos a la vez; no cambia el total.</small></label>
+        <label class="field-control" for="event-interval"><span>Intervalo entre envíos (ms)</span><input id="event-interval" type="number" min="0" max="60000" @bind="intervalMs" disabled="@busy"/><small>Pausa por tarea concurrente. 0 no espera y envía a la máxima velocidad disponible.</small></label>
+    </div>
+
+    <div class="generation-options">
+        <fieldset class="option-group"><legend>Campos del evento</legend>
+            <label class="check-row"><input type="checkbox" @bind="includeFirstName" disabled="@busy"/><span>Nombre</span></label>
+            <label class="check-row"><input type="checkbox" @bind="includeLastName" disabled="@busy"/><span>Apellido</span></label>
+            <label class="check-row"><input type="checkbox" @bind="includeIp" disabled="@busy"/><span>Dirección IP</span></label>
+            <label class="check-row check-fixed"><input type="checkbox" checked disabled/><span>Latitud y longitud <small>Siempre se guardan para PostGIS</small></span></label>
+            <label class="check-row"><input type="checkbox" @bind="includeDeviceType" disabled="@busy"/><span>Tipo de dispositivo (móvil/iPad)</span></label>
+            <label class="check-row check-fixed"><input type="checkbox" checked disabled/><span>Fecha, ruta, zona y velocidad</span></label>
+        </fieldset>
+        <fieldset class="option-group"><legend>Anonimización antes de Kafka</legend>
+            <label class="check-row"><input type="checkbox" @bind="anonymizeName" disabled="@busy"/><span>Hashear nombre y apellido (HMAC-SHA-256)</span></label>
+            <label class="check-row"><input type="checkbox" @bind="anonymizeIp" disabled="@busy"/><span>Hashear dirección IP (HMAC-SHA-256)</span></label>
+            <p class="option-note">Si desactivas un check, ese valor se publica y persiste sin hash.</p>
+        </fieldset>
+    </div>
+    <div class="generation-actions">
+        <button class="button button-primary" @onclick="Generate" disabled="@(busy || Session.AccessToken is null)">@(busy ? "Generando eventos…" : "Generar eventos")</button>
+        @if (!string.IsNullOrWhiteSpace(error)) { <p class="inline-error" role="alert">@error</p> }
+    </div>
+</section>
+
+@if (toast is not null)
+{
+    <div class="toast-region" aria-live="polite" aria-atomic="true">
+        <section class="result-toast @toast.CssClass" role="status">
+            <span class="toast-symbol">@(toast.IsSuccess ? "✓" : "⚠")</span>
+            <div class="toast-copy"><strong>@toast.Title</strong><p>@toast.Detail</p></div>
+            <button class="toast-close" aria-label="Cerrar mensaje" @onclick="DismissToast">×</button>
+        </section>
+    </div>
+}
+
+@code {
+    private int count = 100, concurrency = 10, intervalMs;
+    private bool includeFirstName = true, includeLastName = true, includeIp = true, includeDeviceType = true, anonymizeName = true, anonymizeIp = true, busy;
+    private string? error;
+    private ToastInfo? toast;
+    private CancellationTokenSource? toastCancellation;
+
+    private async Task Generate()
+    {
+        if (Session.AccessToken is null) return;
+        error = null;
+        DismissToast();
+        if (count is < 1 or > 10000 || concurrency is < 1 or > 100 || intervalMs is < 0 or > 60000)
+        {
+            error = "Revisa los valores: cantidad 1–10 000, concurrencia 1–100 e intervalo 0–60 000 ms.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/simulations")
+            {
+                Content = JsonContent.Create(new { Count = count, Concurrency = concurrency, IntervalMs = intervalMs, IncludeFirstName = includeFirstName, IncludeLastName = includeLastName, IncludeIp = includeIp, IncludeCoordinates = true, IncludeDeviceType = includeDeviceType, AnonymizeName = anonymizeName, AnonymizeIp = anonymizeIp })
+            };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", Session.AccessToken);
+            using var response = await Clients.CreateClient("Generador").SendAsync(request);
+            if (!response.IsSuccessStatusCode)
+            {
+                error = $"Generador respondió HTTP {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}";
+                return;
+            }
+
+            var result = await response.Content.ReadFromJsonAsync<SimulationResponse>();
+            if (result is null)
+            {
+                error = "La generación terminó, pero no se recibió el resumen del proceso.";
+                return;
+            }
+            if (result.Accepted == result.Requested)
+                ShowToast(new(true, "success", $"¡Éxito! {result.Accepted} registros generados con éxito.", $"Todos fueron aceptados para procesamiento. Identificador: {result.SimulationId}"));
+            else
+                ShowToast(new(false, "warning", $"Generación parcial: {result.Accepted} de {result.Requested} registros aceptados.", $"Identificador: {result.SimulationId}. Monitoreo persiste los eventos recibidos en PostGIS en segundo plano."));
+        }
+        catch (Exception ex) { error = $"No fue posible completar la generación: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    private void ShowToast(ToastInfo value)
+    {
+        DismissToast();
+        toast = value;
+        toastCancellation = new CancellationTokenSource();
+        _ = HideToastAfterDelayAsync(toastCancellation.Token);
+    }
+
+    private async Task HideToastAfterDelayAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(6), cancellationToken);
+            await InvokeAsync(() => { toast = null; StateHasChanged(); });
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void DismissToast()
+    {
+        toastCancellation?.Cancel();
+        toastCancellation?.Dispose();
+        toastCancellation = null;
+        toast = null;
+    }
+
+    public void Dispose() => DismissToast();
+
+    private sealed record SimulationResponse(Guid SimulationId, int Requested, int Accepted, int Concurrency, int IntervalMs, string RouteId);
+    private sealed record ToastInfo(bool IsSuccess, string CssClass, string Title, string Detail);
+}

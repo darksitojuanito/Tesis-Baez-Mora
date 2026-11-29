@@ -5,12 +5,17 @@ services:
       context: ..
       dockerfile: src/Auth/Auth.Api/Dockerfile
     ports: ["7100:8080"]
+    environment:
+      DemoUser__Username: Superadmin
+      DemoUser__Password: Passw0rd
     networks: [apps-net, observability-net, postgres-net]
   generador-api:
     build:
       context: ..
       dockerfile: src/Generador/Generador.Api/Dockerfile
     ports: ["7101:8080"]
+    environment:
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=tbj_observabilidad;Username=tbj;Password=tbj_local_dev
     depends_on: [mensajesgateway-api]
     networks: [apps-net, observability-net, postgres-net]
   mensajesgateway-api:
@@ -18,24 +23,36 @@ services:
       context: ..
       dockerfile: src/MensajesGateway/MensajesGateway.Api/Dockerfile
     ports: ["7102:8080"]
+    environment:
+      Privacy__HmacKey: tbj-local-hmac-key-change-before-deploy
     networks: [apps-net, observability-net, postgres-net]
   monitoreo-api:
     build:
       context: ..
       dockerfile: src/Monitoreo/Monitoreo.Api/Dockerfile
     ports: ["7103:8080"]
+    environment:
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=tbj_observabilidad;Username=tbj;Password=tbj_local_dev
     networks: [apps-net, observability-net, postgres-net]
   graficador-api:
     build:
       context: ..
       dockerfile: src/Graficador/Graficador.Api/Dockerfile
     ports: ["7104:8080"]
+    environment:
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=tbj_observabilidad;Username=tbj;Password=tbj_local_dev
     networks: [apps-net, observability-net, postgres-net]
   coreui:
     build:
       context: ..
       dockerfile: src/UI/CoreUI/Dockerfile
     ports: ["7105:8080"]
+    environment:
+      ApiUrls__Auth: http://auth-api:8080
+      ApiUrls__Generador: http://generador-api:8080
+      ApiUrls__Monitoreo: http://monitoreo-api:8080
+      ApiUrls__Graficador: http://graficador-api:8080
+      ApiUrls__Grafana: http://localhost:7401
     depends_on: [auth-api, generador-api, monitoreo-api, graficador-api]
     networks: [apps-net, observability-net, postgres-net]
 networks:

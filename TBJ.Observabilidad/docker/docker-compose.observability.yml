@@ -59,8 +59,8 @@ services:
     image: grafana/grafana:12.3.0
     depends_on: [prometheus, loki, tempo]
     environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: tbj_local_dev
+      GF_SECURITY_ADMIN_USER: Superadmin
+      GF_SECURITY_ADMIN_PASSWORD: Passw0rd
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes: ["./grafana/provisioning:/etc/grafana/provisioning:ro", "./grafana/dashboards:/var/lib/grafana/dashboards:ro", "grafana-data:/var/lib/grafana"]
     ports: ["7401:3000"]

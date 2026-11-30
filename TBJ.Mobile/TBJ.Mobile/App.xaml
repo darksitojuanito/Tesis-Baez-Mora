@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="TBJ.Mobile.App">
+    <Application.Resources>
+        <ResourceDictionary>
+            <Style TargetType="Label">
+                <Setter Property="TextColor" Value="#1E293B" />
+            </Style>
+            <Style TargetType="Entry">
+                <Setter Property="TextColor" Value="#0F172A" />
+                <Setter Property="PlaceholderColor" Value="#94A3B8" />
+                <Setter Property="BackgroundColor" Value="#F8FAFC" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

@@ -12,7 +12,7 @@ namespace MensajesGateway.Api.Controllers;
 [ApiController]
 [Route("api/events")]
 [Authorize]
-public sealed class EventsController(IEventPublisher publisher, IConfiguration configuration) : ControllerBase
+public sealed class EventsController(IEventPublisher publisher, IConfiguration configuration, MensajesGateway.Infrastructure.IngestionActivity activity) : ControllerBase
 {
     [HttpPost]
     public async Task<IActionResult> Publish(PublishMobilityEventRequest request, CancellationToken cancellationToken)
@@ -29,6 +29,7 @@ public sealed class EventsController(IEventPublisher publisher, IConfiguration c
             request.DeviceType);
         if (!mobilityEvent.IsValid()) return BadRequest(new { error = "Evento de movilidad invalido." });
         var delivery = await publisher.PublishAsync(mobilityEvent, cancellationToken);
+        activity.RecordPublished(mobilityEvent.Source);
         return Accepted($"/api/events/{mobilityEvent.EventId}", new { mobilityEvent.EventId, delivery.Topic, delivery.Partition, delivery.Offset, confirmed = true });
     }
 

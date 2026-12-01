@@ -91,3 +91,19 @@ En las opciones de desarrollo, correr APIs en el rango 7100–7105. Las migracio
 - Se añadió `scripts/iniciar-entorno.ps1`: verifica Docker Desktop/Compose, inicia PostgreSQL/PostGIS, espera healthcheck, reaplica SQL en orden, levanta Kafka/observabilidad y comprueba endpoints. `-WithApps` construye e inicia las APIs/CoreUI; por defecto solo inicia infraestructura. Nunca elimina volúmenes.
 - Se añadieron `scripts/exportar-bdd.ps1` y `scripts/importar-bdd.ps1` para mover la base real entre equipos. Restaurar exige `-ConfirmOverwrite` porque reemplaza objetos existentes; los dumps y la carpeta `backups/` quedan fuera de Git.
 - README documenta requisitos, comandos y orden de migración. Los tres Compose pasaron `docker compose config --quiet`; los scripts PowerShell pasaron análisis sintáctico. No se ejecutaron scripts SQL ni se inició/reinició contenedor alguno.
+
+## Integración de TBJ.Mobile con backend local — 30 de noviembre de 2026
+
+- Se revisó el commit `c71a78b6e3525dd14ad47d9f7f7fc5e1581c7f14`. La app Android autentica contra Auth, publica `source=mobile` en MensajesGateway y recibe confirmación Kafka; Monitoreo inserta luego en `telemetry.mobility_events` y CoreUI puede consultarlo.
+- Se añadió acceso interactivo en MAUI: contraseña no embebida ni persistida, bearer solo en memoria. Los checks HMAC de nombre/apellido e IP parten activos y el éxito ya no muestra PII original. La interfaz diferencia IP pública e IP local de respaldo.
+- Se eliminó el Android SDK absoluto del proyecto, se añadió `TBJ.Mobile/NuGet.Config` para NuGet.org y el script `TBJ.Mobile/scripts/build-android.ps1` compila e instala de forma opcional por ADB.
+- Se actualizó la guía móvil con el flujo físico, firewall limitado a la subred privada, instalación, SQL y comprobación en CoreUI. Se sustituyeron los controles MAUI `Frame` obsoletos por `Border`.
+- `build-android.ps1` generó APK firmado para `net10.0-android36.1`, sin advertencias ni errores. No había teléfono autorizado conectado; por eso no se instaló ni se realizó envío real. No se iniciaron ni reiniciaron servicios o contenedores.
+
+## Hora local y trazabilidad del flujo — 30 de noviembre de 2026
+
+- CoreUI muestra fechas de eventos y alertas en hora de Ecuador (UTC−5); PostGIS conserva `timestamptz` y el orden cronológico en UTC. La tabla identifica además la fuente (`Móvil` o `Generador`).
+- Visualización explica el recorrido Generador/app móvil → Auth (autenticación móvil) → MensajesGateway → Kafka → Monitoreo → PostGIS → Graficador → CoreUI, y diferencia la confirmación de Kafka del guardado asíncrono.
+- `GET /api/operations/ingestion` (JWT) informa las publicaciones Kafka confirmadas desde el inicio de MensajesGateway, el instante UTC más reciente y el resumen por fuente; no devuelve datos personales.
+- `GET /api/operations/persistence` (JWT) informa estado del worker/consumidor, disponibilidad de PostGIS, total histórico persistido y último guardado por fuente. El endpoint consulta agregados de `inserted_at`; no devuelve payloads ni PII.
+- Visualización actualiza cada diez segundos la salud de APIs y la actividad de recepción/persistencia por separado. La ausencia de tráfico se muestra como inactividad y no como caída del servicio. Grafana, Prometheus, Loki, Tempo y Kafka UI quedan descritos y enlazados como herramientas técnicas.

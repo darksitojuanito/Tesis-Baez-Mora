@@ -30,7 +30,8 @@ builder.Services.AddAuthorization();
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(builder.Configuration.GetConnectionString("Postgres")!));
 builder.Services.AddScoped<IAlertService, AlertService>();
 builder.Services.AddScoped<IAlertRepository, PostgresAlertRepository>();
-builder.Services.AddHostedService<KafkaTelemetryWorker>();
+builder.Services.AddSingleton<KafkaTelemetryWorker>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<KafkaTelemetryWorker>());
 builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService(builder.Configuration["OpenTelemetry:ServiceName"] ?? "tbj-monitoreo"))
     .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!)))
     .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!)));
@@ -43,4 +44,49 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapOpenApi();
 app.MapGet("/health", () => Results.Ok(new { service = "Monitoreo", status = "healthy" }));
+app.MapGet("/api/operations/persistence", async (NpgsqlDataSource dataSource, KafkaTelemetryWorker worker, CancellationToken cancellationToken) =>
+{
+    try
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var totalsCommand = new NpgsqlCommand("SELECT count(*)::bigint, max(inserted_at) FROM telemetry.mobility_events", connection);
+        await using var totalsReader = await totalsCommand.ExecuteReaderAsync(cancellationToken);
+        await totalsReader.ReadAsync(cancellationToken);
+        var persistedCountTotal = totalsReader.GetInt64(0);
+        DateTimeOffset? lastPersistedAtUtc = totalsReader.IsDBNull(1) ? null : totalsReader.GetFieldValue<DateTimeOffset>(1);
+        await totalsReader.CloseAsync();
+
+        var bySource = new List<object>();
+        await using var sourceCommand = new NpgsqlCommand("SELECT source, count(*)::bigint, max(inserted_at) FROM telemetry.mobility_events GROUP BY source ORDER BY source", connection);
+        await using var sourceReader = await sourceCommand.ExecuteReaderAsync(cancellationToken);
+        while (await sourceReader.ReadAsync(cancellationToken))
+            bySource.Add(new { source = sourceReader.GetString(0), persistedCount = sourceReader.GetInt64(1), lastPersistedAtUtc = sourceReader.GetFieldValue<DateTimeOffset>(2) });
+
+        return (IResult)Results.Ok(new
+        {
+            worker.ConsumerRunning,
+            worker.KafkaConnected,
+            worker.LastConsumedAtUtc,
+            worker.PersistedSinceStart,
+            databaseReachable = true,
+            persistedCountTotal,
+            lastPersistedAtUtc,
+            bySource
+        });
+    }
+    catch (NpgsqlException)
+    {
+        return (IResult)Results.Ok(new
+        {
+            worker.ConsumerRunning,
+            worker.KafkaConnected,
+            worker.LastConsumedAtUtc,
+            worker.PersistedSinceStart,
+            databaseReachable = false,
+            persistedCountTotal = (long?)null,
+            lastPersistedAtUtc = (DateTimeOffset?)null,
+            bySource = Array.Empty<object>()
+        });
+    }
+}).RequireAuthorization();
 app.Run();

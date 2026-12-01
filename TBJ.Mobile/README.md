@@ -1,125 +1,108 @@
-# Guía de la Aplicación Móvil (TBJ.Mobile)
+# TBJ.Mobile — prueba Android → PC
 
-Este documento detalla la arquitectura, configuración, levantamiento y funcionamiento de la aplicación móvil **TBJ.Mobile** desarrollada en **.NET MAUI (Android)**, conectada con el ecosistema de microservicios de movilidad, Kafka y PostgreSQL/PostGIS.
+App .NET MAUI para Android que captura ubicación e IP y envía un evento de movilidad al backend TBJ. El nombre/apellido y la IP se anonimizarán con HMAC-SHA-256 antes de publicarse en Kafka, por defecto.
 
----
+## Flujo de datos
 
-## 1. Arquitectura y Flujo de Datos
-
-El objetivo de la app es capturar datos personales (**Nombre, Apellido**) junto con telemetría del dispositivo (**Coordenadas GPS, Dirección IP real**) y persistirlos en la base de datos central en texto plano a través de los microservicios existentes.
-
-```
-┌─────────────────────────────────┐
-│     Dispositivo / Emulador      │
-│          (TBJ.Mobile)           │
-└────────────────┬────────────────┘
-                 │
-                 │ 1. POST /api/auth/token (:7100)
-                 ▼
-       ┌──────────────────┐
-       │     Auth API     │ ──► Retorna Bearer JWT
-       └──────────────────┘
-                 │
-                 │ 2. POST /api/events (:7102) [con Header Authorization]
-                 ▼
-       ┌──────────────────┐
-       │ MensajesGateway  │ ──► Valida contrato (source: "mobile",
-       └─────────┬────────┘     anonymizeName: false, anonymizeIp: false)
-                 │
-                 │ 3. Publica evento en topic 'mobility.events.v1'
-                 ▼
-       ┌──────────────────┐
-       │   Apache Kafka   │
-       └─────────┬────────┘
-                 │
-                 │ 4. KafkaTelemetryWorker consume el mensaje
-                 ▼
-       ┌──────────────────┐
-       │  Monitoreo API   │
-       └─────────┬────────┘
-                 │
-                 │ 5. INSERT en tabla telemetry.mobility_events
-                 ▼
-       ┌──────────────────┐
-       │ PostgreSQL /     │ ──► Disponible en CoreUI (:7105) y
-       │ PostGIS (:5435)  │     dashboards de Grafana (:7401)
-       └──────────────────┘
+```text
+TBJ.Mobile (Android)
+  ├─ POST /api/auth/token ───────────────► Auth :7100
+  └─ POST /api/events + JWT Bearer ──────► MensajesGateway :7102
+                                               │ HMAC según checks
+                                               ▼
+                                      Kafka mobility.events.v1
+                                               │ consumo asíncrono
+                                               ▼
+                                      Monitoreo :7103
+                                               │
+                                               ▼
+                                      PostGIS :5435
+                                               │
+                          Graficador :7104 ────┴──► CoreUI :7105
 ```
 
----
+El `EventId`, topic, partición y offset confirman que Kafka aceptó el evento. La escritura en PostGIS es asíncrona; espera a Monitoreo y actualiza Visualización en CoreUI para comprobarla.
 
-## 2. Requisitos Previos
+## Requisitos
 
-1. **Docker Desktop** iniciado y funcionando con el motor de contenedores Linux (WSL2).
-2. **Visual Studio 2026 / .NET SDK 10/11** con la carga de trabajo:
-   * *Desarrollo de la interfaz de usuario de aplicaciones multiplataforma .NET* (.NET MAUI).
-3. **Android SDK** con emulador o dispositivo físico Android conectado a la misma red.
+- Windows con Docker Desktop/WSL2 para el backend.
+- Visual Studio con la carga **Desarrollo de la interfaz de usuario de aplicaciones multiplataforma .NET (MAUI)**, SDK .NET 10 y Android SDK Platform 36.1.
+- Android 7.0/API 24 o superior. Para instalar por USB: habilitar Opciones de desarrollador y Depuración USB, conectar el teléfono y aceptar la huella de depuración.
+- NuGet.org. `NuGet.Config` local a TBJ.Mobile evita depender de feeds privados configurados en el equipo.
 
----
+El proyecto no fija una ubicación del Android SDK; usa la configuración de Visual Studio o `ANDROID_HOME`/`ANDROID_SDK_ROOT`. `scripts/build-android.ps1` detecta las ubicaciones habituales de Windows y las configura para esa ejecución.
 
-## 3. Paso a Paso: Cómo Levantar el Entorno y Servicios
+## 1. Iniciar backend y base de datos en la PC
 
-### 3.1. Levantar el Backend y la Base de Datos
-Desde la raíz del repositorio, ejecuta en PowerShell:
+Desde la raíz del repositorio:
 
 ```powershell
 .\TBJ.Observabilidad\scripts\iniciar-entorno.ps1 -WithApps
 ```
 
-Esto iniciará:
-* **PostgreSQL / PostGIS** en el puerto `localhost:5435`.
-* **Kafka & Observabilidad** (Prometheus `:7400`, Grafana `:7401`, Kafka UI `:7412`).
-* **Microservicios**: Auth (`:7100`), MensajesGateway (`:7102`), Monitoreo (`:7103`), Generador (`:7101`), Graficador (`:7104`) y CoreUI (`:7105`).
+Espera que el script informe que CoreUI está disponible. Los puertos usados por esta prueba son Auth `7100`, Gateway `7102`, CoreUI `7105` y PostGIS `5435`. No borres los volúmenes para iniciar el entorno: contienen la base local.
 
-### 3.2. Regla de Firewall (si se prueba desde un teléfono físico en Wi-Fi)
-En PowerShell como Administrador:
-```powershell
-New-NetFirewallRule -DisplayName "TBJ APIs (7100,7102)" -Direction Inbound -Protocol TCP -LocalPort 7100,7102 -Action Allow
-```
+### Preparar el acceso desde el teléfono
 
----
-
-## 4. Cómo Ejecutar la App Móvil
-
-### 4.1. Desde el Emulador de Android
-1. Abre el emulador desde la terminal:
-   ```powershell
-   & "C:\Program Files (x86)\Android\android-sdk\emulator\emulator.exe" -avd "pixel_7_-_api_36_0"
-   ```
-2. Compila e instala el APK autónomo firmado:
-   ```powershell
-   cd .\TBJ.Mobile\TBJ.Mobile
-   dotnet build -f net10.0-android36.1 -c Debug -p:EmbedAssembliesIntoApk=true -p:AndroidUseSharedRuntime=false
-   & "C:\Program Files (x86)\Android\android-sdk\platform-tools\adb.exe" install -r ".\bin\Debug\net10.0-android36.1\com.tbj.observabilidad.mobile-Signed.apk"
-   ```
-3. En el campo **Servidor** de la app, mantén `10.0.2.2` (es la dirección especial con la que el emulador accede al `localhost` de tu PC).
-
-### 4.2. Desde un Teléfono Físico (vía Wi-Fi)
-1. Instala el APK en el teléfono.
-2. En el campo **Servidor**, ingresa la IP local de tu PC en la red Wi-Fi (ej. `192.168.18.75`).
-3. Presiona **Probar** para confirmar conectividad con los puertos `7100` y `7102`.
-
----
-
-## 5. Uso de la Aplicación
-
-1. **Nombre y Apellido:** Ingresa los datos de la persona.
-2. **Telemetría:** La aplicación resuelve de manera autónoma:
-   * **IP Pública / Local:** Mediante consulta HTTP y fallback a interfaz de red.
-   * **Coordenadas GPS:** Mediante el proveedor de geolocalización de alta precisión del dispositivo (`Latitude`, `Longitude`).
-3. **Enviar datos a la base:**
-   * La app solicita el token a `Auth API`.
-   * Envía el payload a `MensajesGateway`.
-   * Muestra un mensaje verde con el `EventId` y el offset del mensaje en Kafka.
-
----
-
-## 6. Verificación en la Base de Datos
-
-Para comprobar los registros guardados en PostgreSQL:
+1. Conecta teléfono y PC a la misma Wi-Fi privada; evita redes de invitados y VPNs que aíslen dispositivos.
+2. En la PC, ejecuta `ipconfig` y toma la IPv4 del adaptador Wi-Fi activo, por ejemplo `192.168.1.20`.
+3. Si Windows Firewall bloquea la conexión, abre PowerShell como Administrador y crea una regla limitada a la subred local y al perfil privado:
 
 ```powershell
-docker exec -it tbj-postgis psql -U tbj -d tbj_observabilidad -c "SELECT event_id, first_name, last_name, ip_address, latitude, longitude, speed_kph, zone, source, inserted_at FROM telemetry.mobility_events WHERE source = 'mobile' ORDER BY inserted_at DESC LIMIT 5;"
+New-NetFirewallRule -DisplayName "TBJ Mobile Test" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 7100,7102 -Profile Private -RemoteAddress LocalSubnet
 ```
 
-También se pueden visualizar en tiempo real entrando a **CoreUI** en [http://localhost:7105/login](http://localhost:7105/login) (Usuario: `Superadmin` / Contraseña: `Passw0rd`) en el menú **Visualización**.
+La app usa HTTP local para este prototipo. Las credenciales y el tráfico no tienen TLS: prueba únicamente en una red privada de confianza y con datos ficticios.
+
+## 2. Compilar e instalar en Android físico
+
+Desde la raíz del repositorio, compilar:
+
+```powershell
+.\TBJ.Mobile\scripts\build-android.ps1
+```
+
+Para compilar e instalar en el único dispositivo autorizado que aparezca por ADB:
+
+```powershell
+.\TBJ.Mobile\scripts\build-android.ps1 -Install
+```
+
+Si hay varios dispositivos conectados, indica su serial con `-DeviceSerial <serial>`. El APK firmado queda en:
+
+```text
+TBJ.Mobile/TBJ.Mobile/bin/Debug/net10.0-android36.1/com.tbj.observabilidad.mobile-Signed.apk
+```
+
+También puedes copiar ese APK al teléfono e instalarlo manualmente; Android pedirá permitir la instalación desde esa fuente.
+
+## 3. Probar envío desde el teléfono
+
+1. Abre **TBJ Móvil** y escribe la IPv4 Wi-Fi de la PC en el campo Servidor, sin `http://`.
+2. Pulsa **Probar**. Debe responder Auth en `7100` y MensajesGateway en `7102`.
+3. Inicia sesión con la cuenta local de Auth: `Superadmin` / `Passw0rd`. La app no guarda la contraseña; el JWT queda solo en memoria y se borra al cerrar sesión o cerrar la app.
+4. Usa datos ficticios, por ejemplo `Persona Prueba`. Deja activos los switches de anonimización.
+5. Activa Ubicación en Android y concede permiso mientras se usa la app. Pulsa **Actualizar** para confirmar coordenadas e IP.
+6. Pulsa **Enviar evento**. El mensaje muestra `EventId` y confirmación/offset Kafka, pero no vuelve a exponer nombre, apellido o IP sin anonimizar.
+
+La app consulta primero la IP pública mediante `api.ipify.org`. Si no puede acceder a Internet, muestra y envía la IPv4 local disponible como respaldo. Las coordenadas requieren GPS/servicio de ubicación activo.
+
+## 4. Verificar persistencia en la PC
+
+En PowerShell, consulta los últimos eventos móviles:
+
+```powershell
+docker exec tbj-postgis psql -U tbj -d tbj_observabilidad -c "SELECT event_id, device_id, first_name, last_name, ip_address, latitude, longitude, speed_kph, zone, source, inserted_at FROM telemetry.mobility_events WHERE source = 'mobile' ORDER BY inserted_at DESC LIMIT 10;"
+```
+
+Con los switches activos, `first_name`, `last_name` e `ip_address` son valores HMAC (64 caracteres hexadecimales), no el texto original. También inicia sesión en [CoreUI](http://localhost:7105/login), abre **Visualización** y pulsa **Actualizar**. El evento reciente aparece con su dispositivo `mobile-...`; la vista enseña los hashes abreviados.
+
+## Diagnóstico rápido
+
+- **No conecta a Auth/Gateway:** confirma la IPv4 actual de la PC, misma Wi-Fi sin aislamiento, backend levantado y regla Firewall en puertos `7100,7102`.
+- **401 al iniciar sesión:** revisa usuario/contraseña y que Auth esté arriba.
+- **No hay coordenadas:** activa Ubicación precisa, concede permiso “mientras se usa” y prueba en exterior o junto a una ventana. Sin permiso la app no envía coordenadas viejas.
+- **Kafka confirma, pero aún no aparece en SQL/CoreUI:** la persistencia es asíncrona; espera unos segundos, revisa logs de Monitoreo y actualiza Visualización.
+- **Build falla restaurando paquetes:** confirma conectividad con NuGet.org y que se esté usando `TBJ.Mobile/NuGet.Config`.
+
+> Para cualquier despliegue fuera del laboratorio, configura HTTPS, credenciales no demo, gestión segura de claves y revisión de consentimiento/retención de ubicación e IP.

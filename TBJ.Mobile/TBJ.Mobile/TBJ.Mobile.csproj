@@ -14,9 +14,6 @@
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
 
-    <!-- Android SDK instalado por Visual Studio -->
-    <AndroidSdkDirectory>C:\Program Files (x86)\Android\android-sdk</AndroidSdkDirectory>
-
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
     <!-- Empaquetar todos los assemblies en el APK para ejecución standalone -->
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>

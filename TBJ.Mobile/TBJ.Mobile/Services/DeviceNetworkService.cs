@@ -22,7 +22,7 @@ public sealed class DeviceNetworkService
         return generated;
     }
 
-    public async Task<string?> ResolveIpAddressAsync(CancellationToken cancellationToken)
+    public async Task<(string? Address, bool IsPublic)> ResolveIpAddressAsync(CancellationToken cancellationToken)
     {
         // Try public IP first when the phone has internet access; fall back to local Wi-Fi IPv4.
         try
@@ -30,7 +30,7 @@ public sealed class DeviceNetworkService
             var raw = (await _ipLookupClient.GetStringAsync("https://api.ipify.org", cancellationToken)).Trim();
             if (IPAddress.TryParse(raw, out var publicIp))
             {
-                return publicIp.ToString();
+                return (publicIp.ToString(), true);
             }
         }
         catch
@@ -38,7 +38,7 @@ public sealed class DeviceNetworkService
             // Ignore and use local interface IP when testing offline on LAN/Wi-Fi.
         }
 
-        return GetLocalIPv4();
+        return (GetLocalIPv4(), false);
     }
 
     public static string? GetLocalIPv4()

@@ -22,8 +22,8 @@ public sealed class TbjApiClient
         var host = NormalizeHost(serverHost);
         try
         {
-            var authRes = await _httpClient.GetAsync($"http://{host}:7100/health", cancellationToken);
-            var gwRes = await _httpClient.GetAsync($"http://{host}:7102/health", cancellationToken);
+            using var authRes = await _httpClient.GetAsync($"http://{host}:7100/health", cancellationToken);
+            using var gwRes = await _httpClient.GetAsync($"http://{host}:7102/health", cancellationToken);
 
             if (authRes.IsSuccessStatusCode && gwRes.IsSuccessStatusCode)
             {
@@ -38,15 +38,79 @@ public sealed class TbjApiClient
         }
     }
 
-    public async Task<PublishEventResult> SendMobilityEventAsync(
+    public async Task AuthenticateAsync(
         string serverHost,
         string username,
         string password,
-        MobileEventInput input,
         CancellationToken cancellationToken)
     {
         var host = NormalizeHost(serverHost);
-        var token = await GetTokenAsync(host, username, password, cancellationToken);
+        var response = await _httpClient.PostAsJsonAsync(
+            $"http://{host}:7100/api/auth/token",
+            new LoginPayload(username, password),
+            JsonOptions,
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            using (response)
+            {
+                var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+                throw new InvalidOperationException($"Auth rechazó el inicio de sesión ({(int)response.StatusCode}): {errorBody}");
+            }
+        }
+
+        using (response)
+        {
+            var tokenResponse = await response.Content.ReadFromJsonAsync<TokenApiResponse>(JsonOptions, cancellationToken)
+                ?? throw new InvalidOperationException("Auth API devolvió una respuesta vacía.");
+
+            if (string.IsNullOrWhiteSpace(tokenResponse.AccessToken))
+                throw new InvalidOperationException("Auth API no devolvió un bearer JWT.");
+
+            _cachedToken = tokenResponse.AccessToken;
+            _cachedHost = host;
+            _tokenExpiresAtUtc = DateTime.SpecifyKind(tokenResponse.ExpiresAtUtc, DateTimeKind.Utc);
+        }
+    }
+
+    public bool IsAuthenticatedFor(string serverHost)
+    {
+        if (string.IsNullOrWhiteSpace(_cachedToken) || DateTime.UtcNow >= _tokenExpiresAtUtc.AddMinutes(-1))
+        {
+            Logout();
+            return false;
+        }
+
+        try
+        {
+            return string.Equals(_cachedHost, NormalizeHost(serverHost), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    public void Logout()
+    {
+        _cachedToken = null;
+        _cachedHost = null;
+        _tokenExpiresAtUtc = DateTime.MinValue;
+    }
+
+    public async Task<PublishEventResult> SendMobilityEventAsync(
+        string serverHost,
+        MobileEventInput input,
+        bool anonymizeName,
+        bool anonymizeIp,
+        CancellationToken cancellationToken)
+    {
+        var host = NormalizeHost(serverHost);
+        if (!IsAuthenticatedFor(host))
+            throw new InvalidOperationException("Inicia sesión con las credenciales de Auth para este servidor antes de enviar.");
+
+        var token = _cachedToken!;
 
         var payload = new PublishMobilityEventPayload(
             EventId: Guid.NewGuid(),
@@ -63,8 +127,8 @@ public sealed class TbjApiClient
             LastName: input.LastName,
             IpAddress: input.IpAddress,
             DeviceType: "mobile",
-            AnonymizeName: false,
-            AnonymizeIp: false);
+            AnonymizeName: anonymizeName,
+            AnonymizeIp: anonymizeIp);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"http://{host}:7102/api/events")
         {
@@ -86,36 +150,6 @@ public sealed class TbjApiClient
             accepted?.Topic ?? "mobility.events.v1",
             accepted?.Partition ?? 0,
             accepted?.Offset ?? 0);
-    }
-
-    private async Task<string> GetTokenAsync(string host, string username, string password, CancellationToken cancellationToken)
-    {
-        if (!string.IsNullOrWhiteSpace(_cachedToken) &&
-            string.Equals(_cachedHost, host, StringComparison.OrdinalIgnoreCase) &&
-            DateTime.UtcNow < _tokenExpiresAtUtc.AddMinutes(-1))
-        {
-            return _cachedToken;
-        }
-
-        var response = await _httpClient.PostAsJsonAsync(
-            $"http://{host}:7100/api/auth/token",
-            new LoginPayload(username, password),
-            JsonOptions,
-            cancellationToken);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new InvalidOperationException($"Error de autenticación ({(int)response.StatusCode}): {errorBody}");
-        }
-
-        var tokenResponse = await response.Content.ReadFromJsonAsync<TokenApiResponse>(JsonOptions, cancellationToken)
-            ?? throw new InvalidOperationException("Auth API devolvió una respuesta vacía.");
-
-        _cachedToken = tokenResponse.AccessToken;
-        _cachedHost = host;
-        _tokenExpiresAtUtc = tokenResponse.ExpiresAtUtc;
-        return _cachedToken;
     }
 
     private static string NormalizeHost(string rawHost)

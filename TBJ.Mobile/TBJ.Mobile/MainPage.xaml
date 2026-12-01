@@ -8,28 +8,43 @@
     <ScrollView>
         <VerticalStackLayout Padding="20" Spacing="14">
 
-            <Frame BackgroundColor="#0F172A" CornerRadius="12" Padding="16" HasShadow="False">
+            <Border BackgroundColor="#0F172A" Stroke="Transparent" StrokeThickness="0" Padding="16" StrokeShape="RoundRectangle 12">
                 <VerticalStackLayout Spacing="4">
-                    <Label Text="TBJ Observabilidad Móvil"
-                           FontSize="20"
-                           FontAttributes="Bold"
-                           TextColor="#FFFFFF" />
-                    <Label Text="Captura GPS, IP y datos personales para guardarlos en PostGIS"
-                           FontSize="13"
-                           TextColor="#CBD5E1" />
+                    <Label Text="TBJ Observabilidad Móvil" FontSize="20" FontAttributes="Bold" TextColor="#FFFFFF" />
+                    <Label Text="GPS e IP hacia el backend local; los datos personales se anonimizan antes de publicarse." FontSize="13" TextColor="#CBD5E1" />
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
-            <Frame BackgroundColor="#FFFFFF" CornerRadius="12" Padding="16" BorderColor="#E2E8F0" HasShadow="False">
+            <Border BackgroundColor="#FFFFFF" Stroke="#E2E8F0" Padding="16" StrokeShape="RoundRectangle 12">
                 <VerticalStackLayout Spacing="10">
-                    <Label Text="Datos de la persona" FontSize="15" FontAttributes="Bold" />
+                    <Label Text="1. Conexión y acceso" FontSize="16" FontAttributes="Bold" />
+                    <Label Text="IP o nombre del PC en la misma Wi-Fi (sin http://)." FontSize="13" TextColor="#475569" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Entry Grid.Column="0" x:Name="ServerHostEntry" Placeholder="192.168.1.20" Keyboard="Url" TextChanged="OnServerHostChanged" />
+                        <Button Grid.Column="1" x:Name="TestConnectionButton" Text="Probar" BackgroundColor="#334155" TextColor="#FFFFFF" Clicked="OnTestConnectionClicked" />
+                    </Grid>
+                    <Label Text="La app usa Auth :7100 y MensajesGateway :7102. Funciona solo en una red privada de confianza." FontSize="12" TextColor="#64748B" />
 
-                    <Label Text="Nombre *" FontSize="13" TextColor="#475569" />
-                    <Entry x:Name="FirstNameEntry" Placeholder="Ej. Andy" ReturnType="Next" />
+                    <Label Text="Usuario de Auth" FontSize="13" TextColor="#475569" />
+                    <Entry x:Name="LoginUsernameEntry" Text="Superadmin" Placeholder="Usuario" ReturnType="Next" />
+                    <Label Text="Contraseña" FontSize="13" TextColor="#475569" />
+                    <Entry x:Name="LoginPasswordEntry" IsPassword="True" Placeholder="Contraseña" ReturnType="Done" />
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <Button Grid.Column="0" x:Name="LoginButton" Text="Iniciar sesión" BackgroundColor="#334155" TextColor="#FFFFFF" Clicked="OnLoginClicked" />
+                        <Button Grid.Column="1" x:Name="LogoutButton" Text="Cerrar sesión" BackgroundColor="#E2E8F0" TextColor="#0F172A" Clicked="OnLogoutClicked" IsVisible="False" />
+                    </Grid>
+                    <Label x:Name="LoginStatusLabel" Text="Inicia sesión para habilitar el envío." FontSize="12" TextColor="#64748B" />
+                </VerticalStackLayout>
+            </Border>
 
-                    <Label Text="Apellido *" FontSize="13" TextColor="#475569" />
-                    <Entry x:Name="LastNameEntry" Placeholder="Ej. Mora" ReturnType="Done" />
-
+            <Border BackgroundColor="#FFFFFF" Stroke="#E2E8F0" Padding="16" StrokeShape="RoundRectangle 12">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="2. Datos de prueba" FontSize="16" FontAttributes="Bold" />
+                    <Label Text="Usa datos ficticios para esta prueba." FontSize="12" TextColor="#64748B" />
+                    <Label Text="Nombre" FontSize="13" TextColor="#475569" />
+                    <Entry x:Name="FirstNameEntry" Placeholder="Ej. Persona" ReturnType="Next" />
+                    <Label Text="Apellido" FontSize="13" TextColor="#475569" />
+                    <Entry x:Name="LastNameEntry" Placeholder="Ej. Prueba" ReturnType="Done" />
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                         <VerticalStackLayout Grid.Column="0" Spacing="4">
                             <Label Text="Ruta" FontSize="13" TextColor="#475569" />
@@ -41,72 +56,43 @@
                         </VerticalStackLayout>
                     </Grid>
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
-            <Frame BackgroundColor="#FFFFFF" CornerRadius="12" Padding="16" BorderColor="#E2E8F0" HasShadow="False">
+            <Border BackgroundColor="#FFFFFF" Stroke="#E2E8F0" Padding="16" StrokeShape="RoundRectangle 12">
                 <VerticalStackLayout Spacing="10">
                     <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
-                        <Label Grid.Column="0" Text="Telemetría del dispositivo" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
-                        <Button Grid.Column="1"
-                                x:Name="RefreshTelemetryButton"
-                                Text="Actualizar"
-                                FontSize="12"
-                                Padding="12,6"
-                                BackgroundColor="#E2E8F0"
-                                TextColor="#0F172A"
-                                Clicked="OnRefreshTelemetryClicked" />
+                        <Label Grid.Column="0" Text="3. Telemetría del dispositivo" FontSize="16" FontAttributes="Bold" VerticalOptions="Center" />
+                        <Button Grid.Column="1" x:Name="RefreshTelemetryButton" Text="Actualizar" FontSize="12" Padding="12,6" BackgroundColor="#E2E8F0" TextColor="#0F172A" Clicked="OnRefreshTelemetryClicked" />
                     </Grid>
-
                     <Label x:Name="DeviceIdLabel" Text="Dispositivo: -" FontSize="13" TextColor="#475569" />
                     <Label x:Name="CoordinatesLabel" Text="GPS: Sin leer aún" FontSize="14" FontAttributes="Bold" />
-                    <Label x:Name="IpLabel" Text="IP detectada: -" FontSize="14" FontAttributes="Bold" />
+                    <Label x:Name="IpLabel" Text="IP pública: Sin leer aún" FontSize="14" FontAttributes="Bold" />
+                    <Label Text="La app prefiere la IP pública; sin Internet muestra y envía la IP local disponible." FontSize="12" TextColor="#64748B" />
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
-            <Frame BackgroundColor="#FFFFFF" CornerRadius="12" Padding="16" BorderColor="#E2E8F0" HasShadow="False">
+            <Border BackgroundColor="#FFFFFF" Stroke="#E2E8F0" Padding="16" StrokeShape="RoundRectangle 12">
                 <VerticalStackLayout Spacing="8">
-                    <Label Text="Servidor del proyecto (PC en Wi-Fi)" FontSize="15" FontAttributes="Bold" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <Entry Grid.Column="0"
-                               x:Name="ServerHostEntry"
-                               Placeholder="192.168.18.75"
-                               Keyboard="Url" />
-                        <Button Grid.Column="1"
-                                x:Name="TestConnectionButton"
-                                Text="Probar"
-                                BackgroundColor="#334155"
-                                TextColor="#FFFFFF"
-                                Clicked="OnTestConnectionClicked" />
+                    <Label Text="4. Anonimización antes de Kafka" FontSize="16" FontAttributes="Bold" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <Label Grid.Column="0" Text="Hashear nombre y apellido (HMAC-SHA-256)" FontSize="13" TextColor="#475569" VerticalOptions="Center" />
+                        <Switch Grid.Column="1" x:Name="AnonymizeNameSwitch" IsToggled="True" OnColor="#2563EB" />
                     </Grid>
-                    <Label Text="Usa la IP Wi-Fi de tu PC (puertos 7100 Auth y 7102 Gateway)."
-                           FontSize="12"
-                           TextColor="#64748B" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <Label Grid.Column="0" Text="Hashear dirección IP (HMAC-SHA-256)" FontSize="13" TextColor="#475569" VerticalOptions="Center" />
+                        <Switch Grid.Column="1" x:Name="AnonymizeIpSwitch" IsToggled="True" OnColor="#2563EB" />
+                    </Grid>
+                    <Label Text="Mantén ambos checks activos. Solo desactívalos con datos ficticios y en un entorno local de prueba." FontSize="12" TextColor="#64748B" />
                 </VerticalStackLayout>
-            </Frame>
+            </Border>
 
-            <Button x:Name="SendButton"
-                    Text="Enviar datos a la base"
-                    FontSize="16"
-                    FontAttributes="Bold"
-                    HeightRequest="50"
-                    CornerRadius="10"
-                    BackgroundColor="#2563EB"
-                    TextColor="#FFFFFF"
-                    Clicked="OnSendClicked" />
-
+            <Button x:Name="SendButton" Text="Enviar evento" FontSize="16" FontAttributes="Bold" HeightRequest="50" CornerRadius="10" BackgroundColor="#2563EB" TextColor="#FFFFFF" Clicked="OnSendClicked" IsEnabled="False" />
             <ActivityIndicator x:Name="BusyIndicator" IsVisible="False" IsRunning="False" Color="#2563EB" />
 
-            <Frame x:Name="StatusFrame"
-                   IsVisible="False"
-                   BackgroundColor="#EFF6FF"
-                   BorderColor="#BFDBFE"
-                   CornerRadius="10"
-                   Padding="12"
-                   HasShadow="False">
+            <Border x:Name="StatusBorder" IsVisible="False" BackgroundColor="#EFF6FF" Stroke="#BFDBFE" StrokeShape="RoundRectangle 10" Padding="12">
                 <Label x:Name="StatusLabel" FontSize="13" TextColor="#1E3A8A" />
-            </Frame>
+            </Border>
 
         </VerticalStackLayout>
     </ScrollView>
-
 </ContentPage>

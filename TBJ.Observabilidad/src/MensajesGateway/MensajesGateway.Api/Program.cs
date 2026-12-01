@@ -31,6 +31,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton<IEventPublisher, KafkaEventPublisher>();
+builder.Services.AddSingleton<IngestionActivity>();
 builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService(builder.Configuration["OpenTelemetry:ServiceName"] ?? "tbj-mensajes-gateway"))
     .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!)))
     .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!)));
@@ -44,6 +45,7 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapOpenApi();
 app.MapGet("/health", () => Results.Ok(new { service = "MensajesGateway", status = "healthy" }));
+app.MapGet("/api/operations/ingestion", (IngestionActivity activity) => Results.Ok(activity.Snapshot())).RequireAuthorization();
 app.MapGet("/api/messages/next", (string? topic, IConfiguration cfg, CancellationToken ct) =>
 {
     using var consumer = new ConsumerBuilder<Ignore, string>(new ConsumerConfig

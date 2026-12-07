@@ -6,7 +6,7 @@
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,
-  "refresh": "10s",
+  "refresh": "15s",
   "time": { "from": "now-1h", "to": "now" },
   "panels": [
     {
@@ -21,7 +21,7 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "Peticiones HTTP (collector)",
+      "title": "Disponibilidad de objetivos Prometheus",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
       "targets": [{ "refId": "A", "expr": "up", "legendFormat": "{{job}}" }]
@@ -33,6 +33,9 @@
       "datasource": { "type": "postgres", "uid": "postgis" },
       "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
       "targets": [{ "refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT occurred_at, severity, code, message, zone, (acknowledged_at IS NOT NULL) AS acknowledged FROM monitoring.alerts WHERE $__timeFilter(occurred_at) ORDER BY occurred_at DESC LIMIT 100" }]
-    }
+    },
+    {"id": 4, "type": "timeseries", "title": "Publicaciones Kafka por origen", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 8, "x": 0, "y": 16}, "targets": [{"refId": "A", "expr": "sum by(topic,source) (rate(tbj_events_published_total[2m]))", "legendFormat": "{{topic}} · {{source}}"}], "fieldConfig": {"defaults": {"unit": "ops"}}},
+    {"id": 5, "type": "timeseries", "title": "Volumen de mensajes confirmados", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 8, "x": 8, "y": 16}, "targets": [{"refId": "A", "expr": "sum by(topic) (rate(tbj_payload_bytes_total[2m]))", "legendFormat": "{{topic}}"}], "fieldConfig": {"defaults": {"unit": "Bps"}}},
+    {"id": 6, "type": "timeseries", "title": "Escrituras únicas en PostGIS", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 8, "w": 8, "x": 16, "y": 16}, "targets": [{"refId": "A", "expr": "sum by(topic) (rate(tbj_events_stored_total[2m]))", "legendFormat": "{{topic}}"}], "fieldConfig": {"defaults": {"unit": "ops"}}}
   ]
 }

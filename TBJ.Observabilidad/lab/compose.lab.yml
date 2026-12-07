@@ -1,0 +1,45 @@
+services:
+  auth-api:
+    cpus: 1.0
+    mem_limit: 512m
+    ports: !override ["127.0.0.1:7210:8080"]
+  generador-api:
+    cpus: 1.0
+    mem_limit: 512m
+    ports: !override ["127.0.0.1:7211:8080"]
+    environment:
+      Gateway__BaseUrl: http://entry:7102
+  mensajesgateway-api:
+    environment:
+      Kafka__Topic: mobility.lab.v1
+    cpus: 1.0
+    mem_limit: 512m
+    ports: !reset []
+  monitoreo-api:
+    environment:
+      Kafka__Topic: mobility.lab.v1
+      Kafka__ConsumerGroup: tbj-lab-monitoring
+    cpus: 1.0
+    mem_limit: 512m
+    ports: !reset []
+  graficador-api:
+    cpus: 1.0
+    mem_limit: 512m
+    ports: !override ["127.0.0.1:7214:8080"]
+  coreui:
+    cpus: 1.0
+    mem_limit: 512m
+    ports: !override ["127.0.0.1:7215:8080"]
+    environment:
+      Lab__Url: http://host.docker.internal:7110
+      Lab__Key: ${TBJ_LAB_KEY:?Iniciar con laboratorio.ps1}
+      ApiUrls__Gateway: http://entry:7102
+      ApiUrls__Monitoreo: http://entry:7103
+  entry:
+    image: nginx:1.28-alpine
+    ports: ["127.0.0.1:7212:7102", "127.0.0.1:7213:7103"]
+    networks: [apps-net]
+    volumes: ["../lab/nginx.conf:/etc/nginx/nginx.conf:ro"]
+networks:
+  apps-net:
+    name: tbj-laboratorio-net

@@ -1,0 +1,238 @@
+.lab-form,
+.lab-tabs,
+.lab-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: end;
+  margin: 0.8rem 0;
+}
+.lab-form label {
+  display: grid;
+  gap: 0.25rem;
+  color: #475569;
+  font-size: 0.83rem;
+}
+.lab-form input,
+.lab-form select {
+  max-width: 18rem;
+  padding: 0.45rem;
+  border: 1px solid #b9c7d1;
+  border-radius: 0.4rem;
+  background: white;
+}
+.lab-form input[type="number"] {
+  width: 8rem;
+}
+.lab-tabs [aria-pressed="true"] {
+  background: #173e63;
+  color: white;
+}
+.lab-bar {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(8rem, 1fr) 2fr minmax(6rem, 1fr);
+  gap: 0.6rem;
+  margin: 0.4rem 0;
+  font-size: 0.85rem;
+}
+.lab-bar meter {
+  width: 100%;
+}
+.lab-flow > div {
+  border-left: 3px solid #168780;
+  background: #edf7f6;
+  padding: 0.7rem;
+}
+.lab-notice,
+.lab-warning {
+  color: #993a22;
+}
+.lab-map {
+  height: 360px;
+  z-index: 0;
+}
+.lab-form [hidden] {
+  display: none;
+}
+.lab-panel h3 {
+  font-size: 1rem;
+  margin: 1rem 0 0.4rem;
+}
+.lab-panel .data-table-scroll {
+  max-height: 22rem;
+}
+.tbj-bell {
+  position: relative;
+  display: inline-flex;
+}
+.tbj-bell button {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #cddce8;
+  border-radius: 50%;
+  color: #163957;
+  background: white;
+  display: grid;
+  place-items: center;
+}
+.tbj-bell b {
+  position: absolute;
+  right: -6px;
+  top: -5px;
+  background: #ad3926;
+  color: white;
+  font-size: 11px;
+  border-radius: 20px;
+  padding: 2px 6px;
+}
+.tbj-bell aside,
+.tbj-picker > div {
+  position: absolute;
+  z-index: 1100;
+  background: white;
+  color: #123552;
+  box-shadow: 0 12px 36px #12355226;
+  border: 1px solid #dce5ed;
+  padding: 16px;
+  border-radius: 14px;
+  overflow: auto;
+}
+.tbj-bell aside {
+  right: 0;
+  top: 48px;
+  width: min(350px, 80vw);
+  max-height: 65vh;
+}
+.tbj-bell aside p {
+  padding: 10px 0;
+  border-top: 1px solid #e1e9ef;
+  margin: 6px 0;
+  font-size: 14px;
+  white-space: normal;
+}
+.tbj-bell small {
+  display: block;
+  color: #546b82;
+}
+.tbj-network {
+  overflow-x: auto;
+  background: radial-gradient(#d6e4ed 1px, transparent 1px) 0 0/16px 16px;
+  border: 1px solid #d8e6ee;
+  border-radius: 16px;
+}
+.tbj-network svg {
+  width: 100%;
+  min-width: 950px;
+  display: block;
+  font: 14px system-ui;
+}
+.tbj-network g {
+  cursor: pointer;
+}
+.tbj-network g:is(:focus, :hover) rect {
+  stroke: #087f7c;
+  stroke-width: 3;
+  fill: #e2f8f4;
+}
+.tbj-network + p,
+.tbj-summary {
+  font-size: 0.9rem;
+  color: #30536a;
+  background: #eff7fa;
+  padding: 14px;
+  border-radius: 10px;
+  margin: 10px 0;
+}
+.tbj-summary p {
+  margin: 0.25rem 0;
+}
+.lab-form .tbj-toggle,
+.tbj-picker label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px;
+  cursor: pointer;
+}
+.tbj-toggle input,
+.tbj-picker input {
+  accent-color: #087f7c;
+  width: 18px;
+  height: 18px;
+}
+.tbj-picker {
+  position: relative;
+}
+.tbj-picker summary {
+  border: 1px solid #b9c7d1;
+  padding: 7px 12px;
+  border-radius: 7px;
+}
+.tbj-picker > div {
+  width: 260px;
+  max-height: 240px;
+}
+.lab-panel .tbj-danger {
+  color: #a02919;
+  border-color: #bc6054;
+}
+.lab-panel .data-table td {
+  max-width: 360px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lab-panel .data-table th {
+  position: sticky;
+  top: 0;
+  background: #eff6fb;
+}
+.lab-panel {
+  min-width: 0;
+}
+.lab-panel meter {
+  accent-color: #087f7c;
+}
+@media (max-width: 650px) {
+  .tbj-bell aside {
+    position: fixed;
+    top: 64px;
+    right: 10px;
+  }
+  .lab-form select {
+    width: 100%;
+  }
+  .lab-bar {
+    grid-template-columns: 1fr 1fr;
+  }
+  .lab-bar b {
+    grid-column: 2;
+  }
+}
+.tbj-toggle input[type="checkbox"] {
+  appearance: none;
+  width: 44px;
+  height: 24px;
+  border: 0;
+  border-radius: 15px;
+  background: #176496;
+  position: relative;
+  cursor: pointer;
+}
+.tbj-toggle input:checked {
+  background: #087f7c;
+}
+.tbj-toggle input::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 0.2s;
+}
+.tbj-toggle input:checked::before {
+  transform: translateX(20px);
+}

@@ -8,7 +8,7 @@
         <header class="app-topbar">
             <span class="app-title">Plataforma de movilidad</span>
             @if (Session.AccessToken is null) { <a class="button button-outline" href="/login">Iniciar sesión</a> }
-            else { <div class="session-controls"><span class="session-label">@Session.Username</span><button class="button button-outline" @onclick="Logout">Cerrar sesión</button></div> }
+            else { <div class="session-controls"><Notifications /><span class="session-label">@Session.Username</span><button class="button button-outline" @onclick="Logout">Cerrar sesión</button></div> }
         </header>
         <main class="main-content">@Body</main>
     </div>

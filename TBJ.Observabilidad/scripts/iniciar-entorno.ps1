@@ -71,7 +71,12 @@ function Wait-ForKafka {
     Write-Host 'Esperando a que Kafka acepte consultas ...'
     $deadline = [DateTime]::UtcNow.AddSeconds($Timeout)
     while ([DateTime]::UtcNow -lt $deadline) {
-        & docker compose -f $observabilityCompose exec -T kafka kafka-topics --bootstrap-server kafka:9092 --list *> $null
+        # Windows PowerShell treats temporary Kafka warnings as terminating errors.
+        $previous = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & docker compose -f $observabilityCompose exec -T kafka kafka-topics --bootstrap-server kafka:9092 --list *> $null
+        } finally { $ErrorActionPreference = $previous }
         if ($LASTEXITCODE -eq 0) {
             Write-Host '  Kafka está listo.' -ForegroundColor Green
             return

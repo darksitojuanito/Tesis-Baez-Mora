@@ -1,0 +1,64 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject SessionState Session
+@inject IHttpClientFactory Clients
+@inject IConfiguration Config
+
+<section class="panel lab-panel" @ref="root">
+    <h2>@(Generator ? "Generador automático" : "Dashboard de experimentos")</h2>
+    <div class="lab-content"></div>
+</section>
+
+@code {
+    [Parameter] public EventCallback OnClean { get; set; }
+    [Parameter] public bool Generator { get; set; }
+    [Parameter] public object? Fields { get; set; }
+    private readonly string panelId = Guid.NewGuid().ToString("N");
+    private ElementReference root;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<LabPanel>? reference;
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./lab/dashboard.js");
+        reference = DotNetObjectReference.Create(this);
+        await module.InvokeVoidAsync("mount", panelId, root, reference, Generator);
+    }
+    [JSInvokable]
+    public async Task<string> Request(string route, string query, string? json)
+    {
+        string[] read = ["status","metrics","flow","samples","privacy","zones","zone","distribution","counts","combined","compare"];
+        string[] write = ["start","stop","cleanup","configure","zones"];
+        if (Session.AccessToken is null || !(json is null ? read : write).Contains(route))
+            return "{\"error\":\"Inicia sesión para continuar.\"}";
+        var client = Clients.CreateClient("Laboratorio");
+        var uri = new UriBuilder(new Uri(client.BaseAddress!, route)) { Query = query }.Uri;
+        using var req = new HttpRequestMessage(json is null ? HttpMethod.Get : HttpMethod.Post, uri);
+        req.Headers.Authorization = new("Bearer",Session.AccessToken);
+        if (Config["Lab:Key"] is string key) req.Headers.Add("X-Lab-Key",key);
+        if (json is not null)
+        {
+            var data = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+            if (route == "start" && Fields is not null)
+                foreach (var field in System.Text.Json.JsonSerializer.SerializeToNode(Fields)!.AsObject())
+                    data[field.Key] = field.Value?.DeepClone();
+            req.Content = new StringContent(data.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+        }
+        try {
+            using var response = await client.SendAsync(req);
+            if (route == "cleanup" && response.IsSuccessStatusCode) await OnClean.InvokeAsync();
+            return await response.Content.ReadAsStringAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) {
+            return "{\"error\":\"Controlador sin conexión. Ejecuta scripts/laboratorio.ps1 en la PC.\"}";
+        }
+    }
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null) {
+            try { await module.InvokeVoidAsync("unmount",panelId); await module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+        reference?.Dispose();
+    }
+}

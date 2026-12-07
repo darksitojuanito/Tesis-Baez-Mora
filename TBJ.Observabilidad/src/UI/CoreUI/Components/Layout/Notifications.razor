@@ -1,0 +1,75 @@
+@implements IDisposable
+@inject SessionState Session
+@inject IHttpClientFactory Clients
+@inject IConfiguration Config
+@inject IJSRuntime JS
+
+<div class="tbj-bell">
+    <button aria-label="Notificaciones, @Unread sin leer" aria-expanded="@open" @onclick="Toggle">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 10a7 7 0 0 1 14 0v4l2 4H3l2-4zM10 21h4"/></svg>
+        @if (Unread > 0) { <b>@Unread</b> }
+    </button>
+    @if (open)
+    {
+        <aside>
+            <strong>Notificaciones</strong>
+            @if (error) { <p>Avisos temporalmente no disponibles.</p> }
+            else if (items.Length == 0) { <p>Sin avisos recientes.</p> }
+            @foreach (var item in items)
+            {
+                <p>@item.message <small>@item.Time.ToOffset(TimeSpan.FromHours(-5)).ToString("dd/MM HH:mm:ss") · Ecuador</small></p>
+            }
+        </aside>
+    }
+</div>
+@code {
+    private record Notice(string key, string at_time, string message)
+    {
+        public DateTimeOffset Time => DateTimeOffset.Parse(at_time, System.Globalization.CultureInfo.InvariantCulture);
+    }
+    private Notice[] items = [];
+    private bool open, error;
+    private long seen;
+    private int Unread => items.Count(i => i.Time.ToUnixTimeMilliseconds() > seen);
+    private readonly CancellationTokenSource stop = new();
+    private string Key => $"tbj-read-{Session.Username}";
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        long.TryParse(await JS.InvokeAsync<string?>("sessionStorage.getItem", Key), out seen);
+        _ = Poll(stop.Token);
+    }
+    private async Task Toggle()
+    {
+        open = !open;
+        if (open) await Read();
+    }
+    private async Task Read()
+    {
+        if (items.Length == 0) return;
+        seen = items[0].Time.ToUnixTimeMilliseconds();
+        await JS.InvokeVoidAsync("sessionStorage.setItem",Key,seen.ToString());
+    }
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        using var client = Clients.CreateClient("Laboratorio");
+        try {
+            do {
+                try {
+                    using var req = new HttpRequestMessage(HttpMethod.Get,"notices");
+                    req.Headers.Authorization = new("Bearer",Session.AccessToken);
+                    if (Config["Lab:Key"] is string key) req.Headers.Add("X-Lab-Key",key);
+                    using var response = await client.SendAsync(req,token);
+                    response.EnsureSuccessStatusCode();
+                    items = await response.Content.ReadFromJsonAsync<Notice[]>(token) ?? [];
+                    error = false;
+                    if (open) await Read();
+                } catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { error=true; }
+                if (!token.IsCancellationRequested) await InvokeAsync(StateHasChanged);
+            } while (await timer.WaitForNextTickAsync(token));
+        } catch (OperationCanceledException) when(token.IsCancellationRequested) { }
+          catch (JSDisconnectedException) { }
+    }
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

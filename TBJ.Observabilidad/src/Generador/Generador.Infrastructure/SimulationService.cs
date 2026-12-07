@@ -62,14 +62,17 @@ public sealed class SimulationService(IHttpClientFactory clients, NpgsqlDataSour
                         request.IncludeDeviceType ? (Random.Shared.Next(2) == 0 ? "mobile" : "ipad") : null,
                         request.AnonymizeName, request.AnonymizeIp);
                     using var response = await client.PostAsJsonAsync("/api/events", item, cancellationToken);
-                    response.EnsureSuccessStatusCode();
                     if (intervalMs > 0) await Task.Delay(intervalMs, cancellationToken);
-                    return true;
+                    return response.IsSuccessStatusCode;
                 }
+                catch (HttpRequestException) { return false; }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return false; }
                 finally { gate.Release(); }
             }));
-            await UpdateStatusAsync(simulationId, "completed", null, cancellationToken);
-            return new SimulationResponseDto(simulationId, count, results.Count(x => x), concurrency, intervalMs, request.RouteId);
+            var accepted = results.Count(ok => ok);
+            await UpdateStatusAsync(simulationId, accepted == count ? "completed" : "failed",
+                accepted == count ? null : $"{accepted}/{count} publicaciones confirmadas", cancellationToken);
+            return new SimulationResponseDto(simulationId, count, accepted, concurrency, intervalMs, request.RouteId);
         }
         catch (Exception ex)
         {

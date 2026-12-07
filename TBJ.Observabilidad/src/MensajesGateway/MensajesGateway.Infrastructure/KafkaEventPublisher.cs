@@ -8,6 +8,9 @@ namespace MensajesGateway.Infrastructure;
 
 public sealed class KafkaEventPublisher : IEventPublisher, IDisposable
 {
+    private static readonly System.Diagnostics.Metrics.Meter Meter = new("TBJ.Flujo");
+    private static readonly System.Diagnostics.Metrics.Counter<long> Confirmed = Meter.CreateCounter<long>("tbj_events_published");
+    private static readonly System.Diagnostics.Metrics.Counter<long> Bytes = Meter.CreateCounter<long>("tbj_payload_bytes");
     private readonly string topic;
     private readonly IProducer<Null, string> producer;
 
@@ -20,7 +23,13 @@ public sealed class KafkaEventPublisher : IEventPublisher, IDisposable
 
     public async Task<PublishReceipt> PublishAsync(MobilityEvent mobilityEvent, CancellationToken cancellationToken)
     {
-        var result = await producer.ProduceAsync(topic, new Message<Null, string> { Value = JsonSerializer.Serialize(mobilityEvent) }, cancellationToken);
+        var payload = JsonSerializer.Serialize(mobilityEvent);
+        var result = await producer.ProduceAsync(topic, new Message<Null, string> { Value = payload }, cancellationToken);
+        var source = mobilityEvent.Source switch { "generator" => "generator", "mobile" => "mobile", _ => "other" };
+        var tag = new KeyValuePair<string, object?>("source", source);
+        var stream = new KeyValuePair<string, object?>("topic", topic);
+        Confirmed.Add(1, tag, stream);
+        Bytes.Add(System.Text.Encoding.UTF8.GetByteCount(payload), tag, stream);
         return new PublishReceipt(result.Topic, result.Partition.Value, result.Offset.Value);
     }
 

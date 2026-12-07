@@ -11,6 +11,8 @@ namespace Monitoreo.Infrastructure;
 
 public sealed class KafkaTelemetryWorker(IConfiguration configuration, NpgsqlDataSource dataSource, ILogger<KafkaTelemetryWorker> logger) : BackgroundService
 {
+    private static readonly System.Diagnostics.Metrics.Meter Meter = new("TBJ.Flujo");
+    private static readonly System.Diagnostics.Metrics.Counter<long> Stored = Meter.CreateCounter<long>("tbj_events_stored");
     private int consumerRunning;
     private int kafkaConnected;
     private long lastConsumedAtUtcTicks;
@@ -54,6 +56,7 @@ public sealed class KafkaTelemetryWorker(IConfiguration configuration, NpgsqlDat
                             {
                                 if (await PersistAsync(item, stoppingToken))
                                 {
+                                    Stored.Add(1, new KeyValuePair<string, object?>("topic", consumed.Topic));
                                     Interlocked.Increment(ref persistedSinceStart);
                                     Interlocked.Exchange(ref lastPersistedAtUtcTicks, DateTimeOffset.UtcNow.UtcTicks);
                                 }
@@ -67,7 +70,8 @@ public sealed class KafkaTelemetryWorker(IConfiguration configuration, NpgsqlDat
                             logger.LogWarning(ex, "Invalid event JSON; skipping poison message");
                             if (consumed is not null) consumer.Commit(consumed);
                         }
-                        catch (NpgsqlException ex) { logger.LogError(ex, "PostGIS write failed; Kafka offset will be retried"); await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken); }
+                        catch (NpgsqlException ex) { if (consumed is not null) consumer.Seek(consumed.TopicPartitionOffset);
+                            logger.LogError(ex, "PostGIS write failed; Kafka offset will be retried"); await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken); }
                     }
                     consumer.Close();
                 }

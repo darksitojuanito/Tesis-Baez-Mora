@@ -26,7 +26,7 @@ public sealed class EventsController(IEventPublisher publisher, IConfiguration c
             request.AnonymizeName ? Hash(request.FirstName, key) : request.FirstName,
             request.AnonymizeName ? Hash(request.LastName, key) : request.LastName,
             request.AnonymizeIp ? HashIp(request.IpAddress, key) : request.IpAddress,
-            request.DeviceType);
+            request.DeviceType, DateTimeOffset.UtcNow, request.AnonymizeName, request.AnonymizeIp);
         if (!mobilityEvent.IsValid()) return BadRequest(new { error = "Evento de movilidad invalido." });
         var delivery = await publisher.PublishAsync(mobilityEvent, cancellationToken);
         activity.RecordPublished(mobilityEvent.Source);

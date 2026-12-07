@@ -23,6 +23,7 @@
         <option value="grafana">Observabilidad técnica</option>
     </select>
     <span class="toolbar-spacer"></span>
+    <span>@(busy ? "Actualizando la vista…" : $"Próxima actualización en {remaining} s") <progress max="15" value="@(15-remaining)"></progress></span>
     <span class="data-count">@events.Count eventos cargados</span>
     <button class="button button-outline button-small" @onclick="RefreshAll" disabled="@busy">@(busy ? "Actualizando…" : "Actualizar")</button>
 </section>
@@ -37,27 +38,10 @@
 }
 else
 {
-    <section class="panel flow-panel">
-        <div class="section-heading">
-            <div><p class="eyebrow">RECORRIDO DE LOS DATOS</p><h2>Cómo llega un evento a esta pantalla</h2></div>
-        </div>
-        <div class="flow-track">
-            <div class="flow-step"><strong>1. Entrada</strong><span>Generador o app móvil</span><small>El móvil se autentica con Auth</small></div>
-            <span class="flow-arrow" aria-hidden="true">→</span>
-            <div class="flow-step"><strong>2. Publicación</strong><span>MensajesGateway</span><small>Valida, anonimiza y confirma a Kafka</small></div>
-            <span class="flow-arrow" aria-hidden="true">→</span>
-            <div class="flow-step"><strong>3. Transporte</strong><span>Kafka · mobility.events.v1</span><small>Cola entre entrada y procesamiento</small></div>
-            <span class="flow-arrow" aria-hidden="true">→</span>
-            <div class="flow-step"><strong>4. Procesamiento</strong><span>Monitoreo</span><small>Consume, valida y crea alertas</small></div>
-            <span class="flow-arrow" aria-hidden="true">→</span>
-            <div class="flow-step"><strong>5. Persistencia y consulta</strong><span>PostGIS → Graficador</span><small>CoreUI presenta el resultado</small></div>
-        </div>
-        <p class="flow-note">La confirmación de Kafka indica que el evento fue publicado. Monitoreo lo guarda después en PostGIS; por eso la recepción y la persistencia tienen indicadores separados.</p>
-    </section>
-
+    <LabPanel OnClean="RefreshAll" />
     <section class="panel operations-panel">
         <div class="section-heading">
-            <div><p class="eyebrow">ESTADO EN VIVO · ACTUALIZACIÓN CADA 10 S</p><h2>Servicios y actividad</h2></div>
+            <div><p class="eyebrow">ESTADO EN VIVO · ACTUALIZACIÓN CADA 15 S</p><h2>Servicios y actividad</h2></div>
             <span class="panel-count">@(statusBusy ? "Actualizando…" : "Salud y tráfico separados")</span>
         </div>
         <p class="operations-intro">“Operativo” significa que la API responde. La actividad muestra eventos confirmados y guardados; no recibir eventos durante un rato no significa que el servicio esté caído.</p>
@@ -124,7 +108,7 @@ else
     {
         <div class="inline-error" role="alert">@message</div>
     }
-    else if (viewMode == "grafana")
+    @if (viewMode == "grafana")
     {
         <section class="panel grafana-panel">
             <span class="grafana-icon">G</span><p class="eyebrow">MÉTRICAS, LOGS Y TRAZAS</p><h2>Observabilidad técnica</h2>
@@ -209,6 +193,7 @@ else
 @code {
     private const int PageSize = 25;
     private static readonly TimeSpan EcuadorOffset = TimeSpan.FromHours(-5);
+    private int remaining = 15;
     private bool busy;
     private bool statusBusy;
     private string? message;
@@ -228,16 +213,18 @@ else
     protected override async Task OnInitializedAsync()
     {
         if (Session.AccessToken is null) return;
-        await RefreshEventsAndAlerts();
-        await RefreshOperationalStatus();
         statusPollCancellation = new CancellationTokenSource();
+        var token = statusPollCancellation.Token;
+        await RefreshAll();
+        if (token.IsCancellationRequested) return;
         _ = PollOperationalStatus(statusPollCancellation.Token);
     }
 
     private async Task RefreshAll()
     {
-        await RefreshEventsAndAlerts();
-        await RefreshOperationalStatus();
+        if (busy || statusBusy) return;
+        remaining = 15;
+        await Task.WhenAll(RefreshEventsAndAlerts(), RefreshOperationalStatus());
     }
 
     private async Task RefreshEventsAndAlerts()
@@ -248,10 +235,13 @@ else
         try
         {
             events = await Authorized("Graficador").GetFromJsonAsync<List<GeoEvent>>("/api/geo/events?limit=500") ?? [];
-            alerts = await Authorized("Monitoreo").GetFromJsonAsync<List<Alert>>("/api/alerts?limit=100") ?? [];
+
             currentPage = Math.Clamp(currentPage, 1, TotalPages);
         }
-        catch (Exception ex) { message = $"No fue posible cargar los datos: {ex.Message}"; }
+        catch (HttpRequestException) { message = "Graficador no respondió. Se conserva la última consulta."; }
+        catch (TaskCanceledException) { message = "La consulta de eventos excedió el tiempo de espera."; }
+        try { alerts = await Authorized("Monitoreo").GetFromJsonAsync<List<Alert>>("/api/alerts?limit=100") ?? []; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { message += " Alertas sin actualizar."; }
         finally { busy = false; }
     }
 
@@ -298,11 +288,19 @@ else
 
     private async Task PollOperationalStatus(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         try
         {
             while (await timer.WaitForNextTickAsync(cancellationToken))
-                await InvokeAsync(RefreshOperationalStatus);
+                await InvokeAsync(async () =>
+                {
+                    if (!busy && !statusBusy && --remaining <= 0)
+                    {
+                        remaining = 15;
+                        await RefreshAll();
+                    }
+                    StateHasChanged();
+                });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (ObjectDisposedException) { }
@@ -324,7 +322,7 @@ else
     }
     private static DateTimeOffset ToEcuadorTime(DateTimeOffset value) => value.ToOffset(EcuadorOffset);
     private static string FormatTimestamp(DateTimeOffset? value) => value is null ? "Sin eventos registrados" : ToEcuadorTime(value.Value).ToString("yyyy-MM-dd HH:mm");
-    private static string SourceLabel(string source) => source.ToLowerInvariant() switch { "mobile" => "Móvil", "generator" => "Generador", _ => source };
+    private static string SourceLabel(string? source) => source?.ToLowerInvariant() switch { "mobile" => "Móvil", "generator" => "Generador", _ => source ?? "Desconocida" };
     private static string ConsumerLabel(PersistenceStatus status) => !status.ConsumerRunning ? "detenido" : status.KafkaConnected ? "conectado a Kafka" : "activo · conectando a Kafka";
     private static string Abbreviate(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value.Length > 14 ? $"{value[..12]}…" : value;
     private static string PointStyle(GeoEvent point)

@@ -40,6 +40,11 @@
     </div>
 </section>
 
+@if (Session.AccessToken is not null)
+{
+    <LabPanel Generator="true" Fields="@(new { includeFirstName, includeLastName, includeDeviceType, includeIp, anonymizeName, anonymizeIp })" />
+}
+
 @if (toast is not null)
 {
     <div class="toast-region" aria-live="polite" aria-atomic="true">

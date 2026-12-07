@@ -2,7 +2,7 @@ namespace MensajesGateway.Domain;
 
 public sealed record MobilityEvent(Guid EventId, string DeviceId, string RouteId, DateTimeOffset OccurredAt,
     double Latitude, double Longitude, double SpeedKph, string Zone, Guid? SimulationId = null, string Source = "generator",
-    string? FirstName = null, string? LastName = null, string? IpAddress = null, string? DeviceType = "mobile")
+    string? FirstName = null, string? LastName = null, string? IpAddress = null, string? DeviceType = "mobile", DateTimeOffset? ReceivedAt = null, bool? NameProtected = null, bool? IpProtected = null)
 {
     public bool IsValid() => EventId != Guid.Empty && !string.IsNullOrWhiteSpace(DeviceId)
         && !string.IsNullOrWhiteSpace(RouteId) && !string.IsNullOrWhiteSpace(Zone)

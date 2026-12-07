@@ -107,3 +107,24 @@ En las opciones de desarrollo, correr APIs en el rango 7100–7105. Las migracio
 - `GET /api/operations/ingestion` (JWT) informa las publicaciones Kafka confirmadas desde el inicio de MensajesGateway, el instante UTC más reciente y el resumen por fuente; no devuelve datos personales.
 - `GET /api/operations/persistence` (JWT) informa estado del worker/consumidor, disponibilidad de PostGIS, total histórico persistido y último guardado por fuente. El endpoint consulta agregados de `inserted_at`; no devuelve payloads ni PII.
 - Visualización actualiza cada diez segundos la salud de APIs y la actividad de recepción/persistencia por separado. La ausencia de tráfico se muestra como inactividad y no como caída del servicio. Grafana, Prometheus, Loki, Tempo y Kafka UI quedan descritos y enlazados como herramientas técnicas.
+
+## Laboratorio de carga, privacidad y recursos — diciembre de 2026
+
+En **Generación** se pueden iniciar y detener perfiles constantes o escalonados que continúan al navegar. En **Visualización**, la vista se renueva cada 15 segundos y el dashboard incluye actividad por tramo, límites efectivos, polígonos, protección por campo y comparación de dos ejecuciones cerradas. El controlador guarda perfiles, configuración y muestras en PostGIS; bloquea los ajustes durante la generación y su cierre.
+
+El perfil Docker es de activación explícita. Usa puertos 7210–7215 y un tópico propio con cuatro particiones para experimentar con réplicas. El modo F5 usa los puertos habituales. La [guía del laboratorio](lab/README.md) detalla comandos, métricas, umbrales iniciales, controles del teléfono y procedimiento de comparación.
+
+### Inicio del laboratorio desde Visual Studio
+Con Docker Desktop activo y la base ya inicializada, F5 en CoreUI (Windows, Development) prepara PostGIS, Kafka y observabilidad y reutiliza el controlador visual en 7110. Python instala dependencias al crear el entorno o cambiar requirements.txt. Las aplicaciones siguen en Visual Studio. El inicio es asíncrono y puede tardar si los contenedores estaban apagados. Consulta los registros de CoreUI y %LOCALAPPDATA%\TBJ-Laboratorio\error.log. Para omitirlo configura Lab__AutoStart=false. El modo DockerLab sigue siendo manual.
+
+### Visualización y comparación de pruebas en CoreUI
+
+En desarrollo, abrir Docker Desktop y usar F5 con las cinco APIs y CoreUI. El controlador Python en 7110 toma muestras de los procesos del proyecto en los puertos 7100–7105. CPU se expresa en núcleos usados durante una ventana de 450 ms y RAM en MiB residentes. Los gráficos refrescan cada 15 s. La vista Docker consulta solo el proyecto tbj-laboratorio y no inicia contenedores. Solo el controlador en modo Docker permite modificar los límites y las réplicas entre pruebas.
+
+- Actividad muestra la última prueba. El recorrido interactivo usa tasas globales de Prometheus de dos minutos. Los enlaces discontinuos indican relaciones sin medición directa. Los puntos animados representan tráfico agregado.
+- La campana muestra hasta 30 avisos de inicio y fin y agrupa por minuto las capturas sin protección explícita de las últimas 24 h. No muestra los datos personales. La lectura se recuerda por pestaña.
+- Zonas admite selección múltiple. Cada polígono calcula estadísticas independientes, incluido el borde. El total elimina duplicados por intersección. Se dibujan como máximo los 500 puntos más alejados por zona. Se requieren ocho capturas para identificar atípicos.
+- Datos → Limpiar BDD afecta a todos los eventos y alertas de la base compartida, incluidos los móviles. Requiere Superadmin (configurable con TBJ_CLEANUP_USER), confirmar LIMPIAR y ausencia de pruebas en curso y pendientes del grupo Kafka. Detener las fuentes externas antes de limpiar. Los mensajes futuros pueden volver a poblar la base. Conserva reglas, zonas, configuraciones, ejecuciones y muestras históricas. No purga el registro Kafka.
+- Comparar permite elegir dos ejecuciones cerradas del generador automático entre las 100 más recientes. La variación relativa es 100 × (B − A) / A, omitida si A es cero o falta un valor. El PDF resume los resultados y gráficos. Excel contiene siete hojas con resumen, muestras, recursos por instancia y configuración. Las medias de recursos son promedios de los totales muestreados. Una ejecución manual convencional no guarda este historial.
+
+Para comprobar las regresiones desde lab, ejecutar python -m unittest test_dashboard con el entorno virtual del laboratorio y PostGIS disponible. Las pruebas SQL trabajan en tablas temporales de la conexión y revierten la transacción.

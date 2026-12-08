@@ -1,0 +1,12 @@
+@page "/visualizacion/recorrido"
+@inject SessionState Session
+<PageTitle>Recorrido de los datos | TBJ</PageTitle>
+<div class="dashboard-header"><div><p class="eyebrow">TBJ · OBSERVABILIDAD</p><h1>Recorrido de los datos</h1></div></div>
+@if (Session.AccessToken is null)
+{
+    <a class="button button-primary" href="/login">Inicia sesión para continuar</a>
+}
+else
+{
+    <LabPanel View="Recorrido" />
+}

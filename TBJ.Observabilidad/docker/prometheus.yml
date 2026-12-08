@@ -5,5 +5,7 @@ scrape_configs:
     static_configs:
       - targets: ["prometheus:9090"]
   - job_name: otel-collector
+    scrape_interval: 3s
+    scrape_timeout: 2s
     static_configs:
       - targets: ["otel-collector:8889"]

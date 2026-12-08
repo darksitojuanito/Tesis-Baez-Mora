@@ -50,10 +50,10 @@ class Dashboard(unittest.TestCase):
 
     def test_cleanup_and_overlaps(self):
         with database() as conn:
-            conn.execute("""CREATE TEMP TABLE experiments(ended timestamptz);
+            conn.execute("""CREATE TEMP TABLE experiments(ended timestamptz, archived_at timestamptz);
                 CREATE TEMP TABLE runs(status text);
                 CREATE TEMP TABLE mobility_events(position geometry,occurred_at timestamptz,inserted_at timestamptz);
-                CREATE TEMP TABLE alerts(n int);
+                CREATE TEMP TABLE alerts(n int); CREATE TEMP TABLE resource_state(n int); CREATE TEMP TABLE resource_notices(n int);
                 CREATE TEMP TABLE zones(id uuid,boundary geometry);
                 INSERT INTO pg_temp.experiments VALUES(now());
                 INSERT INTO pg_temp.mobility_events VALUES(ST_SetSRID(ST_Point(1,1),4326),now(),now());
@@ -84,14 +84,15 @@ class Dashboard(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     operations.cleanup(counts)
                 conn.execute("UPDATE pg_temp.runs SET status='completed'")
+                self.assertEqual(operations.counts(Temporary())["experiments"], 1)
                 operations.cleanup(counts)
                 self.assertEqual(
                     operations.counts(Temporary()),
-                    {"events": 0, "alerts": 0, "latest": None},
+                    {"experiments": 0, "events": 0, "alerts": 0, "latest": None},
                 )
                 self.assertEqual(
                     conn.execute(
-                        "select count(*) n from pg_temp.experiments"
+                        "select count(*) n from pg_temp.experiments where archived_at is not null"
                     ).fetchone()["n"],
                     1,
                 )

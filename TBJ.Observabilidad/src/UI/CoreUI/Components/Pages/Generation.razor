@@ -1,3 +1,4 @@
+@inject IJSRuntime JS
 @page "/generacion"
 @implements IDisposable
 @inject IHttpClientFactory Clients
@@ -74,9 +75,11 @@
             return;
         }
 
+        if (busy) return;
         busy = true;
         try
         {
+            if (!await JS.InvokeAsync<bool>("tbjConfirm", "Generar eventos", $"Se solicitarán {count} eventos con {concurrency} envíos simultáneos.")) return;
             using var request = new HttpRequestMessage(HttpMethod.Post, "/api/simulations")
             {
                 Content = JsonContent.Create(new { Count = count, Concurrency = concurrency, IntervalMs = intervalMs, IncludeFirstName = includeFirstName, IncludeLastName = includeLastName, IncludeIp = includeIp, IncludeCoordinates = true, IncludeDeviceType = includeDeviceType, AnonymizeName = anonymizeName, AnonymizeIp = anonymizeIp })

@@ -1,0 +1,27 @@
+@if (Total>0)
+{
+    <section class="panel text-center"><h2>@Title</h2>
+        <div class="tbj-pie">
+            <div aria-hidden="true" style="background:conic-gradient(@Gradient)"><b>@Total</b></div>
+            <ul>@foreach (var item in Values.Select((pair,i)=> (pair.Key,pair.Value,i))) {
+                <li><i style="background:@Colors[item.i%Colors.Length]"></i>@item.Key · @item.Value (@((100d*item.Value/Total).ToString("0.#")) %)</li>
+            }</ul>
+        </div>
+    </section>
+}
+@code{
+    [Parameter] public string Title {get;set;}="";
+    [Parameter] public Dictionary<string,int> Values {get;set;}=new();
+    private int Total=>Values.Values.Sum();
+    private static readonly string[] Colors=["#087f7c","#3868c4","#dc7619","#ac3461","#8773bf","#68788a"];
+    private string Gradient {
+        get {
+            double end=0;
+            return string.Join(",",Values.Values.Select((n,i)=>{
+                var start=end;
+                end+=100d*n/Total;
+                return FormattableString.Invariant($"{Colors[i%Colors.Length]} {start}% {end}%");
+            }));
+        }
+    }
+}

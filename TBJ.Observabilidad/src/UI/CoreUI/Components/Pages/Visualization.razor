@@ -3,31 +3,8 @@
 @inject IHttpClientFactory Clients
 @inject IConfiguration Config
 @inject SessionState Session
-
-<PageTitle>Visualización | TBJ Observabilidad</PageTitle>
-<div class="dashboard-header">
-    <div>
-        <p class="eyebrow">MOVILIDAD Y TELEMETRÍA</p>
-        <h1>Visualización</h1>
-        <p>Estado de recepción, persistencia y presentación de eventos.</p>
-    </div>
-    <a class="button button-outline" href="@Config["ApiUrls:Grafana"]" target="_blank" rel="noreferrer">Abrir Grafana ↗</a>
-</div>
-
-<section class="panel view-toolbar">
-    <label for="viewMode">Contenido</label>
-    <select id="viewMode" @bind="viewMode">
-        <option value="both">Mapa y tabla</option>
-        <option value="map">Mapa</option>
-        <option value="table">Tabla</option>
-        <option value="grafana">Observabilidad técnica</option>
-    </select>
-    <span class="toolbar-spacer"></span>
-    <span>@(busy ? "Actualizando la vista…" : $"Próxima actualización en {remaining} s") <progress max="15" value="@(15-remaining)"></progress></span>
-    <span class="data-count">@events.Count eventos cargados</span>
-    <button class="button button-outline button-small" @onclick="RefreshAll" disabled="@busy">@(busy ? "Actualizando…" : "Actualizar")</button>
-</section>
-
+<PageTitle>Visualización | TBJ</PageTitle>
+<div class="dashboard-header"><div><p class="eyebrow">MOVILIDAD Y TELEMETRÍA</p><h1>Visualización</h1><p>Salud de los servicios y entrega de eventos.</p></div></div>
 @if (Session.AccessToken is null)
 {
     <section class="panel auth-notice">
@@ -38,7 +15,7 @@
 }
 else
 {
-    <LabPanel OnClean="RefreshAll" />
+    <LabPanel View="Resumen" ReadLocal="LoadStatus" />
     <section class="panel operations-panel">
         <div class="section-heading">
             <div><p class="eyebrow">ESTADO EN VIVO · ACTUALIZACIÓN CADA 15 S</p><h2>Servicios y actividad</h2></div>
@@ -104,147 +81,21 @@ else
         </div>
     </section>
 
-    @if (!string.IsNullOrWhiteSpace(message))
-    {
-        <div class="inline-error" role="alert">@message</div>
-    }
-    @if (viewMode == "grafana")
-    {
-        <section class="panel grafana-panel">
-            <span class="grafana-icon">G</span><p class="eyebrow">MÉTRICAS, LOGS Y TRAZAS</p><h2>Observabilidad técnica</h2>
-            <p>Grafana reúne paneles. Prometheus consulta métricas; Loki almacena logs; Tempo consulta trazas. PostGIS entrega las ubicaciones del panel Geomap.</p>
-            <div class="quick-links">
-                <a class="button button-primary" href="@Config["ApiUrls:Grafana"]" target="_blank" rel="noreferrer">Grafana ↗</a>
-                <a href="http://localhost:7400" target="_blank" rel="noreferrer">Prometheus ↗</a>
-                <a href="http://localhost:7402" target="_blank" rel="noreferrer">Loki ↗</a>
-                <a href="http://localhost:7403" target="_blank" rel="noreferrer">Tempo ↗</a>
-                <a href="http://localhost:7412" target="_blank" rel="noreferrer">Kafka UI ↗</a>
-            </div>
-        </section>
-    }
-    else
-    {
-        @if (viewMode is "map" or "both")
-        {
-            <section class="panel map-panel">
-                <div class="section-heading"><div><p class="eyebrow">POSTGIS · POSICIONES PERSISTIDAS</p><h2>Ubicaciones recientes</h2></div><span class="panel-count">@events.Count puntos</span></div>
-                @if (events.Count > 0)
-                {
-                    <div class="geo-map" role="img" aria-label="Vista esquemática de ubicaciones GPS recientes">
-                        <span class="map-label map-north">NORTE</span><span class="map-label map-centre">CENTRO</span><span class="map-label map-south">SUR</span>
-                        @foreach (var point in events) { <span class="map-point" title="@point.DeviceId · @SourceLabel(point.Source)" style="@PointStyle(point)"></span> }
-                    </div>
-                    <p class="map-caption">Cada punto corresponde a latitud y longitud guardadas en PostGIS. Es una vista esquemática; Grafana Geomap ofrece cartografía.</p>
-                }
-                else { <div class="empty-state">Aún no hay eventos geográficos guardados. Envía o genera datos para verlos aquí.</div> }
-            </section>
-        }
-        @if (viewMode is "table" or "both")
-        {
-            <section class="panel table-panel">
-                <div class="section-heading"><div><p class="eyebrow">POSTGIS · EVENTOS PERSISTIDOS</p><h2>Registros de movilidad</h2></div><span class="panel-count">@events.Count registros</span></div>
-                @if (events.Count > 0)
-                {
-                    <div class="data-table-scroll">
-                        <table class="data-table events-table">
-                            <thead><tr><th>Dispositivo</th><th>Fuente</th><th>Tipo</th><th>Nombre</th><th>Apellido</th><th>IP</th><th>Coordenadas</th><th>Velocidad</th><th>Zona</th><th>Fecha · Ecuador (UTC−5)</th></tr></thead>
-                            <tbody>
-                                @foreach (var item in CurrentPageEvents)
-                                {
-                                    <tr>
-                                        <td><span class="cell-primary">@item.DeviceId</span></td>
-                                        <td><span class="device-badge">@SourceLabel(item.Source)</span></td>
-                                        <td><span class="device-badge">@item.DeviceType</span></td>
-                                        <td><span class="hash-value" title="@item.FirstName">@Abbreviate(item.FirstName)</span></td>
-                                        <td><span class="hash-value" title="@item.LastName">@Abbreviate(item.LastName)</span></td>
-                                        <td><span class="hash-value" title="@item.IpAddress">@Abbreviate(item.IpAddress)</span></td>
-                                        <td>@item.Latitude.ToString("F4"), @item.Longitude.ToString("F4")</td>
-                                        <td>@item.SpeedKph.ToString("F1") km/h</td>
-                                        <td>@item.Zone</td>
-                                        <td>@ToEcuadorTime(item.OccurredAt).ToString("yyyy-MM-dd HH:mm")</td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="table-pagination"><span>Mostrando @PageStart–@PageEnd de @events.Count</span><div><button class="button button-outline button-small" @onclick="PreviousPage" disabled="@(currentPage <= 1)">Anterior</button><span class="page-indicator">Página @currentPage de @TotalPages</span><button class="button button-outline button-small" @onclick="NextPage" disabled="@(currentPage >= TotalPages)">Siguiente</button></div></div>
-                    <p class="table-note">La fuente indica si el evento llegó desde la app móvil o el generador. Los hashes se abrevian; si se desactivó la anonimización, se muestra el valor original.</p>
-                }
-                else { <div class="empty-state">Aún no hay registros guardados. Envía o genera datos para llenar esta tabla.</div> }
-            </section>
-        }
-        <section class="panel alert-panel">
-            <div class="section-heading"><div><p class="eyebrow">MONITOREO · REGLAS DE ALERTA</p><h2>Alertas recientes</h2></div><span class="panel-count">@alerts.Count cargadas</span></div>
-            <p class="operations-intro">Monitoreo genera alertas cuando detecta que la velocidad supera los umbrales configurados.</p>
-            @if (alerts.Count == 0) { <div class="empty-state compact">No hay alertas recientes.</div> }
-            else
-            {
-                <div class="data-table-scroll alert-table-scroll">
-                    <table class="data-table alert-table">
-                        <thead><tr><th>Severidad</th><th>Alerta</th><th>Zona</th><th>Fecha · Ecuador (UTC−5)</th><th>Estado</th></tr></thead>
-                        <tbody>@foreach (var alert in alerts.Take(10)) { <tr><td><span class="badge @alert.Severity">@alert.Severity</span></td><td>@alert.Message</td><td>@alert.Zone</td><td>@ToEcuadorTime(alert.OccurredAt).ToString("yyyy-MM-dd HH:mm")</td><td><span class="state-pill @(alert.AcknowledgedAt is null ? "state-open" : "state-closed")">@(alert.AcknowledgedAt is null ? "Abierta" : "Reconocida")</span></td></tr> }</tbody>
-                    </table>
-                </div>
-            }
-        </section>
-    }
-}
-
+ }
 @code {
-    private const int PageSize = 25;
+    private bool statusBusy, incomplete;
     private static readonly TimeSpan EcuadorOffset = TimeSpan.FromHours(-5);
-    private int remaining = 15;
-    private bool busy;
-    private bool statusBusy;
-    private string? message;
-    private string viewMode = "both";
-    private int currentPage = 1;
-    private List<GeoEvent> events = [];
-    private List<Alert> alerts = [];
+    private async Task<string> LoadStatus()
+    {
+        await RefreshOperationalStatus();
+        await InvokeAsync(StateHasChanged);
+        return incomplete ? "Lectura parcial · se mantienen las métricas anteriores disponibles" : "Estado de seis servicios actualizado";
+    }
+    private readonly CancellationTokenSource lifetime = new();
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
     private List<ServiceStatus> services = [];
     private IngestionStatus? ingestion;
     private PersistenceStatus? persistence;
-    private CancellationTokenSource? statusPollCancellation;
-    private int TotalPages => Math.Max(1, (int)Math.Ceiling(events.Count / (double)PageSize));
-    private int PageStart => events.Count == 0 ? 0 : (currentPage - 1) * PageSize + 1;
-    private int PageEnd => Math.Min(currentPage * PageSize, events.Count);
-    private IEnumerable<GeoEvent> CurrentPageEvents => events.Skip((currentPage - 1) * PageSize).Take(PageSize);
-
-    protected override async Task OnInitializedAsync()
-    {
-        if (Session.AccessToken is null) return;
-        statusPollCancellation = new CancellationTokenSource();
-        var token = statusPollCancellation.Token;
-        await RefreshAll();
-        if (token.IsCancellationRequested) return;
-        _ = PollOperationalStatus(statusPollCancellation.Token);
-    }
-
-    private async Task RefreshAll()
-    {
-        if (busy || statusBusy) return;
-        remaining = 15;
-        await Task.WhenAll(RefreshEventsAndAlerts(), RefreshOperationalStatus());
-    }
-
-    private async Task RefreshEventsAndAlerts()
-    {
-        if (Session.AccessToken is null) return;
-        busy = true;
-        message = null;
-        try
-        {
-            events = await Authorized("Graficador").GetFromJsonAsync<List<GeoEvent>>("/api/geo/events?limit=500") ?? [];
-
-            currentPage = Math.Clamp(currentPage, 1, TotalPages);
-        }
-        catch (HttpRequestException) { message = "Graficador no respondió. Se conserva la última consulta."; }
-        catch (TaskCanceledException) { message = "La consulta de eventos excedió el tiempo de espera."; }
-        try { alerts = await Authorized("Monitoreo").GetFromJsonAsync<List<Alert>>("/api/alerts?limit=100") ?? []; }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { message += " Alertas sin actualizar."; }
-        finally { busy = false; }
-    }
-
     private async Task RefreshOperationalStatus()
     {
         if (Session.AccessToken is null) return;
@@ -265,7 +116,7 @@ else
                 if (api.Item1 == "CoreUI") return new ServiceStatus(api.Item2, "Operativo", api.Item3, "healthy");
                 try
                 {
-                    using var response = await Clients.CreateClient(api.Item1).GetAsync("/health");
+                    using var response = await Clients.CreateClient(api.Item1).GetAsync("/health", lifetime.Token);
                     var healthy = response.IsSuccessStatusCode;
                     return new ServiceStatus(api.Item2, healthy ? "Operativo" : "Con error", healthy ? api.Item3 : $"HTTP {(int)response.StatusCode} · {api.Item3}", healthy ? "healthy" : "unhealthy");
                 }
@@ -274,46 +125,19 @@ else
             var gatewayTask = TryGetStatus<IngestionStatus>("Gateway", "/api/operations/ingestion");
             var monitoringTask = TryGetStatus<PersistenceStatus>("Monitoreo", "/api/operations/persistence");
             await Task.WhenAll(gatewayTask, monitoringTask);
-            ingestion = gatewayTask.Result;
-            persistence = monitoringTask.Result;
+            incomplete = gatewayTask.Result is null || monitoringTask.Result is null;
+            ingestion = gatewayTask.Result ?? ingestion;
+            persistence = monitoringTask.Result ?? persistence;
         }
         finally { statusBusy = false; }
     }
 
     private async Task<T?> TryGetStatus<T>(string clientName, string path) where T : class
     {
-        try { return await Authorized(clientName).GetFromJsonAsync<T>(path); }
+        try { return await Authorized(clientName).GetFromJsonAsync<T>(path, lifetime.Token); }
         catch { return null; }
     }
 
-    private async Task PollOperationalStatus(CancellationToken cancellationToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
-                await InvokeAsync(async () =>
-                {
-                    if (!busy && !statusBusy && --remaining <= 0)
-                    {
-                        remaining = 15;
-                        await RefreshAll();
-                    }
-                    StateHasChanged();
-                });
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (ObjectDisposedException) { }
-    }
-
-    public void Dispose()
-    {
-        statusPollCancellation?.Cancel();
-        statusPollCancellation?.Dispose();
-    }
-
-    private void PreviousPage() { if (currentPage > 1) currentPage--; }
-    private void NextPage() { if (currentPage < TotalPages) currentPage++; }
     private HttpClient Authorized(string name)
     {
         var client = Clients.CreateClient(name);
@@ -324,22 +148,10 @@ else
     private static string FormatTimestamp(DateTimeOffset? value) => value is null ? "Sin eventos registrados" : ToEcuadorTime(value.Value).ToString("yyyy-MM-dd HH:mm");
     private static string SourceLabel(string? source) => source?.ToLowerInvariant() switch { "mobile" => "Móvil", "generator" => "Generador", _ => source ?? "Desconocida" };
     private static string ConsumerLabel(PersistenceStatus status) => !status.ConsumerRunning ? "detenido" : status.KafkaConnected ? "conectado a Kafka" : "activo · conectando a Kafka";
-    private static string Abbreviate(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value.Length > 14 ? $"{value[..12]}…" : value;
-    private static string PointStyle(GeoEvent point)
-    {
-        var left = Math.Clamp((point.Longitude + 78.60) / .20 * 100, 2, 98);
-        var top = Math.Clamp((-.10 - point.Latitude) / .20 * 100, 2, 98);
-        return FormattableString.Invariant($"left:{left:F2}%;top:{top:F2}%");
-    }
-
     private sealed record ServiceStatus(string Name, string Status, string Detail, string CssClass);
     private sealed record SourceIngestion(string Source, long PublishedCount, DateTimeOffset LastPublishedAtUtc);
     private sealed record IngestionStatus(long PublishedSinceStart, DateTimeOffset? LastPublishedAtUtc, List<SourceIngestion> BySource);
     private sealed record SourcePersistence(string Source, long PersistedCount, DateTimeOffset LastPersistedAtUtc);
     private sealed record PersistenceStatus(bool ConsumerRunning, bool KafkaConnected, DateTimeOffset? LastConsumedAtUtc, long PersistedSinceStart,
         bool DatabaseReachable, long? PersistedCountTotal, DateTimeOffset? LastPersistedAtUtc, List<SourcePersistence> BySource);
-    private sealed record GeoEvent(Guid EventId, string DeviceId, string RouteId, DateTimeOffset OccurredAt, double Latitude, double Longitude,
-        double SpeedKph, string Zone, string? FirstName, string? LastName, string? IpAddress, string? DeviceType, string Source);
-    private sealed record Alert(Guid AlertId, string Severity, string Code, string Message, string? Zone, DateTimeOffset OccurredAt,
-        DateTimeOffset? AcknowledgedAt, string? AcknowledgedBy);
 }

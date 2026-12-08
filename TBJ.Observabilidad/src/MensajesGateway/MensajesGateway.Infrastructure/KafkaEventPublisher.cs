@@ -18,6 +18,14 @@ public sealed class KafkaEventPublisher : IEventPublisher, IDisposable
     {
         var kafka = configuration.GetSection("Kafka");
         topic = kafka["Topic"] ?? "mobility.events.v1";
+        // Give rate() a baseline before the first publication, including short runs.
+        foreach (var source in new[] { "generator", "mobile", "other" })
+        {
+            var tag = new KeyValuePair<string, object?>("source", source);
+            var stream = new KeyValuePair<string, object?>("topic", topic);
+            Confirmed.Add(0, tag, stream);
+            Bytes.Add(0, tag, stream);
+        }
         producer = new ProducerBuilder<Null, string>(new ProducerConfig { BootstrapServers = kafka["BootstrapServers"] }).Build();
     }
 

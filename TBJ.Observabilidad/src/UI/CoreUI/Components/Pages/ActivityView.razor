@@ -1,0 +1,12 @@
+@page "/visualizacion/actividad"
+@inject SessionState Session
+<PageTitle>Actividad | TBJ</PageTitle>
+<div class="dashboard-header"><div><p class="eyebrow">TBJ · OBSERVABILIDAD</p><h1>Actividad</h1></div></div>
+@if (Session.AccessToken is null)
+{
+    <a class="button button-primary" href="/login">Inicia sesión para continuar</a>
+}
+else
+{
+    <LabPanel View="Actividad" />
+}

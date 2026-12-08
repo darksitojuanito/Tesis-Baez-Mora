@@ -1,0 +1,69 @@
+@page "/visualizacion/grafana"
+@implements IDisposable
+@inject IHttpClientFactory Clients
+@inject IConfiguration Config
+@inject SessionState Session
+<PageTitle>Grafana | TBJ</PageTitle>
+<div class="dashboard-header"><div><p class="eyebrow">MOVILIDAD Y TELEMETRÍA</p><h1>Grafana</h1><p>Paneles de infraestructura y diagnóstico.</p></div></div>
+@if (Session.AccessToken is null)
+{
+    <section class="panel auth-notice">
+        <span class="notice-icon">i</span>
+        <div><strong>Inicia sesión para consultar los datos.</strong><p>El login está en una pantalla independiente.</p></div>
+        <a class="button button-outline" href="/login">Ir al login</a>
+    </section>
+}
+else
+{
+    <LabPanel View="Grafana" ReadLocal="Check" />
+        <section class="panel grafana-panel">
+            <span class="grafana-icon">G</span><p class="eyebrow">MÉTRICAS, LOGS Y TRAZAS</p><h2>Observabilidad técnica</h2>
+            <p>Grafana permite investigar cuándo cambió el rendimiento y qué servicio estaba bajo carga. La comprobación superior verifica que Grafana responde. Cada fuente tiene su propia disponibilidad.</p>
+            <div class="quick-links">
+                <a class="button button-primary" href="@Dashboard" target="_blank" rel="noreferrer">Abrir los 10 paneles ↗</a>
+                <a href="@(Grafana + "/explore")" target="_blank" rel="noreferrer">Explorar logs y trazas ↗</a>
+                <a href="http://localhost:7400" target="_blank" rel="noreferrer">Prometheus ↗</a>
+                <a href="@(Grafana + "/explore?orgId=1&left=%7B%22datasource%22%3A%22loki%22%7D")" target="_blank" rel="noreferrer">Loki ↗</a>
+                <a href="@(Grafana + "/explore?orgId=1&left=%7B%22datasource%22%3A%22tempo%22%7D")" target="_blank" rel="noreferrer">Tempo ↗</a>
+                <a href="http://localhost:7412" target="_blank" rel="noreferrer">Kafka UI ↗</a>
+            </div>
+        </section>
+        <section class="panel">
+            <h2>¿Qué quieres investigar?</h2>
+            <p>Selecciona en Grafana el período de tu prueba. CPU, RAM, latencia y alertas por muestra incluyen el historial archivado.</p>
+            <div class="tbj-guides">
+                @foreach (var panel in Panels)
+                {
+                    <a href="@(Dashboard + "?viewPanel=" + panel.Id)" target="_blank" rel="noreferrer">
+                        <strong>@panel.Title ↗</strong><span>@panel.Detail</span>
+                    </a>
+                }
+            </div>
+            <p>OpenTelemetry Collector distribuye las señales. En Explorar, usa Loki para buscar mensajes de error y Tempo para seguir una solicitud instrumentada por su identificador de traza.</p>
+        </section>
+ }
+@code {
+    private string Grafana => Config["ApiUrls:Grafana"]!.TrimEnd('/');
+    private string Dashboard => Grafana + "/d/tbj-mobility-overview/tbj-movilidad-y-observabilidad";
+    private static readonly (int Id, string Title, string Detail)[] Panels = [
+        (1,"Ubicaciones","PostGIS · Las 500 capturas más recientes del período."),
+        (2,"Disponibilidad","Prometheus · Comprueba el Collector y Prometheus. Cada API se revisa en Actividad."),
+        (3,"Alertas recientes","PostGIS · Revisa gravedad, zona y reconocimiento."),
+        (4,"Publicaciones","Prometheus · Eventos por segundo de cada origen confirmados por Kafka."),
+        (5,"Volumen","Prometheus · Bytes confirmados por segundo."),
+        (6,"Persistencia","Prometheus · Escrituras únicas por segundo. Compara con las publicaciones en ventanas de 30 segundos."),
+        (7,"CPU","Laboratorio · Núcleos empleados por servicio, sumando sus instancias."),
+        (8,"RAM","Laboratorio · Memoria usada por servicio en MiB."),
+        (9,"Latencia p95","Laboratorio · Tiempo en que se guardó el 95 % de los eventos, en milisegundos."),
+        (10,"Alertas por muestra","Laboratorio · Cantidad de alertas registradas en cada medición.")
+    ];
+    private readonly CancellationTokenSource lifetime = new();
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+    private async Task<string> Check()
+    {
+        using var client=Clients.CreateClient();
+        using var response=await client.GetAsync((Config["GrafanaHealthUrl"] ?? (Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER")=="true" ? "http://host.docker.internal:7401" : Config["ApiUrls:Grafana"]!)).TrimEnd('/')+"/api/health",lifetime.Token);
+        response.EnsureSuccessStatusCode();
+        return "Grafana disponible";
+    }
+}

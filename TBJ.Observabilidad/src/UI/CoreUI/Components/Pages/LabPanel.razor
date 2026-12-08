@@ -3,32 +3,48 @@
 @inject SessionState Session
 @inject IHttpClientFactory Clients
 @inject IConfiguration Config
+@inject ILogger<LabPanel> Log
 
 <section class="panel lab-panel" @ref="root">
-    <h2>@(Generator ? "Generador automático" : "Dashboard de experimentos")</h2>
+    @if (Generator) { <h2>Generador automático</h2> }
+    @if (failure) { <p role="alert">No se pudo cargar el panel. Recarga la página para volver a intentarlo.</p> }
     <div class="lab-content"></div>
 </section>
 
 @code {
-    [Parameter] public EventCallback OnClean { get; set; }
+    [Parameter] public string View { get; set; } = "Generación";
+    [Parameter] public Func<Task<string>>? ReadLocal { get; set; }
+    private readonly CancellationTokenSource lifetime = new();
+    [JSInvokable]
+    public async Task<string> Local()
+    {
+        try { return ReadLocal is null ? "" : await ReadLocal(); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) {
+            Log.LogWarning(ex,"Fallo al consultar {View}", View);
+            return "No se pudo actualizar " + View;
+        }
+    }
     [Parameter] public bool Generator { get; set; }
     [Parameter] public object? Fields { get; set; }
     private readonly string panelId = Guid.NewGuid().ToString("N");
     private ElementReference root;
+    private bool failure;
     private IJSObjectReference? module;
     private DotNetObjectReference<LabPanel>? reference;
     protected override async Task OnAfterRenderAsync(bool first)
     {
         if (!first) return;
-        module = await JS.InvokeAsync<IJSObjectReference>("import", "./lab/dashboard.js");
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./lab/dashboard.js?v=5");
         reference = DotNetObjectReference.Create(this);
-        await module.InvokeVoidAsync("mount", panelId, root, reference, Generator);
+        try { await module.InvokeVoidAsync("mount", panelId, root, reference, View, ReadLocal is not null); }
+        catch (JSDisconnectedException) { }
+        catch (JSException ex) { Log.LogError(ex,"Error al cargar {View}",View); failure=true; StateHasChanged(); }
     }
     [JSInvokable]
     public async Task<string> Request(string route, string query, string? json)
     {
-        string[] read = ["status","metrics","flow","samples","privacy","zones","zone","distribution","counts","combined","compare"];
-        string[] write = ["start","stop","cleanup","configure","zones"];
+        string[] read = ["history","status","metrics","flow","samples","privacy","zones","zone","distribution","counts","rules","zone-operation","origins","combined","compare"];
+        string[] write = ["start","stop","cleanup","rules","configure","zones"];
         if (Session.AccessToken is null || !(json is null ? read : write).Contains(route))
             return "{\"error\":\"Inicia sesión para continuar.\"}";
         var client = Clients.CreateClient("Laboratorio");
@@ -44,21 +60,32 @@
                     data[field.Key] = field.Value?.DeepClone();
             req.Content = new StringContent(data.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
         }
+        var correlation=Guid.NewGuid().ToString("N");
+        var started=System.Diagnostics.Stopwatch.StartNew();
+        req.Headers.Add("X-Request-ID",correlation);
         try {
-            using var response = await client.SendAsync(req);
-            if (route == "cleanup" && response.IsSuccessStatusCode) await OnClean.InvokeAsync();
-            return await response.Content.ReadAsStringAsync();
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(route is "configure" or "compare" ? 95 : 30));
+            using var response = await client.SendAsync(req,timeout.Token);
+            Log.LogInformation("Laboratorio {Method} {Route} {Code} {Elapsed}ms {Id}",req.Method,route,(int)response.StatusCode,started.ElapsedMilliseconds,correlation);
+            if (response.StatusCode==System.Net.HttpStatusCode.Unauthorized) return Error("La sesión caducó. Vuelve a iniciar sesión.");
+            return await response.Content.ReadAsStringAsync(timeout.Token);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) {
-            return "{\"error\":\"Controlador sin conexión. Ejecuta scripts/laboratorio.ps1 en la PC.\"}";
+            Log.LogWarning("Laboratorio {Route} {Error} {Elapsed}ms {Id}",route,ex.GetType().Name,started.ElapsedMilliseconds,correlation);
+            return Error(ex is TaskCanceledException ? "La consulta superó el tiempo de espera. Reintenta la lectura." :
+              "Controlador no disponible. Comprueba Docker Desktop y vuelve a intentar en unos segundos.");
         }
+        static string Error(string error)=>System.Text.Json.JsonSerializer.Serialize(new {error,transport= !error.StartsWith("La sesión")});
     }
     public async ValueTask DisposeAsync()
     {
+        lifetime.Cancel();
         if (module is not null) {
             try { await module.InvokeVoidAsync("unmount",panelId); await module.DisposeAsync(); }
             catch (JSDisconnectedException) { }
         }
         reference?.Dispose();
+        lifetime.Dispose();
     }
 }

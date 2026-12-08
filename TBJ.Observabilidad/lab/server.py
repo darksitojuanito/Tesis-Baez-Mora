@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import subprocess
+import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -14,6 +15,7 @@ import psycopg
 import requests
 
 import experiments as exp
+import health_rules
 import operations
 import reports
 import resources
@@ -72,22 +74,27 @@ class Api(BaseHTTPRequestHandler):
                 if path.path == "/status":
                     with database() as db:
                         runs = db.execute(
-                            "SELECT * FROM lab.experiments ORDER BY started DESC LIMIT 100"
+                            "SELECT * FROM lab.experiments WHERE archived_at IS NULL ORDER BY started DESC LIMIT 100"
                         ).fetchall()
                     value = {
                         "mode": "Docker" if resources.LAB else "Visual Studio",
                         "active": exp.active,
                         "runs": runs,
                     }
+                elif path.path == "/history":
+                    with database() as db:
+                        value = db.execute("""SELECT id,started,ended,state,profile->>'mode' AS mode,
+                            archived_at FROM lab.experiments WHERE archived_at IS NOT NULL
+                            ORDER BY started DESC""").fetchall()
                 elif path.path == "/flow":
-                    # Rates use a common two-minute window across all replicas.
+                    # Rates use a common 30-second window across all replicas.
                     expr = '{topic="' + resources.TOPIC + '"}'
                     queries = {
                         "sources": "sum by(source)(rate(tbj_events_published_total"
                         + expr
-                        + "[2m]))",
-                        "bytes": "sum(rate(tbj_payload_bytes_total" + expr + "[2m]))",
-                        "stored": "sum(rate(tbj_events_stored_total" + expr + "[2m]))",
+                        + "[30s]))",
+                        "bytes": "sum(rate(tbj_payload_bytes_total" + expr + "[30s]))",
+                        "stored": "sum(rate(tbj_events_stored_total" + expr + "[30s]))",
                     }
                     value = {}
                     for key, query in queries.items():
@@ -110,11 +117,26 @@ class Api(BaseHTTPRequestHandler):
                     mode = args.get("mode", ["docker" if resources.LAB else "visual"])[
                         0
                     ]
-                    value = (
-                        resources.development()
-                        if mode == "visual"
-                        else resources.usage(resources.snapshot("docker"))
-                    )
+                    value = health_rules.latest(mode)
+                elif path.path == "/rules":
+                    mode = args.get("mode", [health_rules.MODE])[0]
+                    value = {
+                        **health_rules.policy(mode),
+                        "sample": health_rules.latest(mode),
+                        "active": exp.active,
+                    }
+                elif path.path == "/zone-operation":
+                    with database() as db:
+                        value = db.execute(
+                            "SELECT zone_id id,revision FROM lab.zone_operations WHERE operation=%s",
+                            (uuid.UUID(args["id"][0]),),
+                        ).fetchone()
+                elif path.path == "/origins":
+                    with database() as db:
+                        value = db.execute(
+                            "SELECT source,count(*) n FROM telemetry.mobility_events WHERE occurred_at BETWEEN now()-(%s * interval '1 hour') AND now() GROUP BY source",
+                            (hours,),
+                        ).fetchall()
                 elif path.path == "/notices":
                     value = operations.notices()
                 elif path.path == "/counts":
@@ -149,7 +171,14 @@ class Api(BaseHTTPRequestHandler):
                 if not 0 <= length <= 16384:
                     raise ValueError("Solicitud demasiado grande.")
                 data = json.loads(self.rfile.read(length) or "{}")
-                if path.path == "/cleanup":
+                if path.path == "/rules":
+                    with exp.lock:
+                        if exp.active:
+                            raise ValueError(
+                                "Guarda las reglas cuando se cierre la prueba."
+                            )
+                        value = health_rules.save(data)
+                elif path.path == "/cleanup":
                     if (
                         auth.json().get("subject")
                         != os.getenv("TBJ_CLEANUP_USER", "Superadmin")
@@ -168,7 +197,15 @@ class Api(BaseHTTPRequestHandler):
                         if type(n) != int or not 1 <= n <= (
                             100 if k == "resource" else 1000000
                         ):
-                            raise ValueError("Umbral inválido.")
+                            label = {
+                                "resource": "Consumo de recursos",
+                                "lag": "Eventos pendientes",
+                                "latency": "Demora p95 (ms)",
+                            }[k]
+                            limit = "100" if k == "resource" else "1.000.000"
+                            raise ValueError(
+                                f"{label}: escribe un entero entre 1 y {limit}."
+                            )
                     value = exp.start(data, token)
                 elif path.path == "/stop":
                     with exp.lock:
@@ -184,19 +221,34 @@ class Api(BaseHTTPRequestHandler):
                             data["service"], data["cpu"], data["ram"], data["replicas"]
                         )
                 elif path.path == "/zones":
-                    save_zone(uuid.uuid4(), data["name"], data["coordinates"])
-                    value = True
+                    value = save_zone(
+                        uuid.uuid4(),
+                        data["name"],
+                        data["coordinates"],
+                        uuid.UUID(data["operation"]),
+                        data.get("revision", 0),
+                    )
                 else:
                     return self.reply(404, {})
             self.reply(200, value)
         except (KeyError, TypeError, ValueError, psycopg.DataError) as exc:
             self.reply(400, {"error": str(exc)})
+        except psycopg.Error:
+            self.reply(
+                503,
+                {
+                    "error": "PostGIS no pudo completar la operación. Comprueba la base y vuelve a consultar."
+                },
+            )
+        except requests.RequestException:
+            self.reply(
+                503,
+                {"error": "Servicio externo sin respuesta. Revisa Auth o Prometheus."},
+            )
         except (
             RuntimeError,
             OSError,
             subprocess.SubprocessError,
-            psycopg.Error,
-            requests.RequestException,
         ) as exc:
             print("Laboratorio:", type(exc).__name__, flush=True)
             self.reply(
@@ -222,6 +274,8 @@ class Api(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", 7110), Api)
+    health_rules.initialize()
     initialize()
+    threading.Thread(target=health_rules.monitor, daemon=True).start()
     print("Controlador TBJ en 127.0.0.1:7110", flush=True)
     server.serve_forever()

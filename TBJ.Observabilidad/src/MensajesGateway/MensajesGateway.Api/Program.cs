@@ -34,10 +34,16 @@ builder.Services.AddSingleton<IEventPublisher, KafkaEventPublisher>();
 builder.Services.AddSingleton<IngestionActivity>();
 builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService(builder.Configuration["OpenTelemetry:ServiceName"] ?? "tbj-mensajes-gateway"))
     .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!)))
-    .WithMetrics(m => m.AddMeter("TBJ.Flujo").AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!)));
+    .WithMetrics(m => m.AddMeter("TBJ.Flujo").AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddOtlpExporter((o, reader) =>
+    {
+        o.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!);
+        reader.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds =
+            builder.Configuration.GetValue("OpenTelemetry:MetricsIntervalMs", 2000);
+    }));
 builder.Logging.AddOpenTelemetry(o => { o.IncludeFormattedMessage = true; o.IncludeScopes = true; o.AddOtlpExporter(x => x.Endpoint = new Uri(builder.Configuration["OpenTelemetry:OtlpEndpoint"]!)); });
 
 var app = builder.Build();
+app.Lifetime.ApplicationStarted.Register(() => app.Services.GetRequiredService<IEventPublisher>());
 app.UseSwagger();
 app.UseSwaggerUI();
 app.UseAuthentication();

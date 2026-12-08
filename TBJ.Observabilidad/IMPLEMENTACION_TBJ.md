@@ -121,10 +121,54 @@ Con Docker Desktop activo y la base ya inicializada, F5 en CoreUI (Windows, Deve
 
 En desarrollo, abrir Docker Desktop y usar F5 con las cinco APIs y CoreUI. El controlador Python en 7110 toma muestras de los procesos del proyecto en los puertos 7100–7105. CPU se expresa en núcleos usados durante una ventana de 450 ms y RAM en MiB residentes. Los gráficos refrescan cada 15 s. La vista Docker consulta solo el proyecto tbj-laboratorio y no inicia contenedores. Solo el controlador en modo Docker permite modificar los límites y las réplicas entre pruebas.
 
-- Actividad muestra la última prueba. El recorrido interactivo usa tasas globales de Prometheus de dos minutos. Los enlaces discontinuos indican relaciones sin medición directa. Los puntos animados representan tráfico agregado.
+- Actividad muestra la última prueba. El recorrido interactivo usa tasas globales de Prometheus de 30 segundos. Los enlaces discontinuos indican relaciones sin medición directa. Los puntos animados representan tráfico agregado.
 - La campana muestra hasta 30 avisos de inicio y fin y agrupa por minuto las capturas sin protección explícita de las últimas 24 h. No muestra los datos personales. La lectura se recuerda por pestaña.
 - Zonas admite selección múltiple. Cada polígono calcula estadísticas independientes, incluido el borde. El total elimina duplicados por intersección. Se dibujan como máximo los 500 puntos más alejados por zona. Se requieren ocho capturas para identificar atípicos.
 - Datos → Limpiar BDD afecta a todos los eventos y alertas de la base compartida, incluidos los móviles. Requiere Superadmin (configurable con TBJ_CLEANUP_USER), confirmar LIMPIAR y ausencia de pruebas en curso y pendientes del grupo Kafka. Detener las fuentes externas antes de limpiar. Los mensajes futuros pueden volver a poblar la base. Conserva reglas, zonas, configuraciones, ejecuciones y muestras históricas. No purga el registro Kafka.
 - Comparar permite elegir dos ejecuciones cerradas del generador automático entre las 100 más recientes. La variación relativa es 100 × (B − A) / A, omitida si A es cero o falta un valor. El PDF resume los resultados y gráficos. Excel contiene siete hojas con resumen, muestras, recursos por instancia y configuración. Las medias de recursos son promedios de los totales muestreados. Una ejecución manual convencional no guarda este historial.
 
 Para comprobar las regresiones desde lab, ejecutar python -m unittest test_dashboard con el entorno virtual del laboratorio y PostGIS disponible. Las pruebas SQL trabajan en tablas temporales de la conexión y revierten la transacción.
+
+## Pantallas independientes y reglas de recursos
+
+Inicia desde Visual Studio con Docker Desktop disponible. En Windows y Development, CoreUI prepara la infraestructura, supervisa el controlador local en 7110 y reintenta su inicio con espera creciente ante rechazo de conexión. Un bloqueo de Windows impide dos arranques automáticos simultáneos. No cierra procesos ajenos ni inicia las aplicaciones Docker. Una prueba interrumpida queda identificada en el historial.
+
+La ruta /visualizacion muestra el resumen. Las rutas hijas actividad, datos, recursos, zonas, privacidad, comparar, recorrido y grafana tienen su propia página y lectura. El botón Actualizar vuelve a leer la página actual. La siguiente lectura se programa 15 segundos después de finalizar la anterior. Al salir se cancela la lectura y se descartan respuestas tardías. La campana es global. Se solicitan confirmaciones para acciones que cambian datos. Las zonas usan un identificador de operación y una revisión para distinguir guardados repetidos o concurrentes de errores al recargar estadísticas.
+
+### Configuración de alertas
+
+En /configuracion/alertas selecciona Visual Studio o Docker. Cada servicio admite reglas independientes para CPU y RAM, incluso una en porcentaje y otra en valor absoluto. Los valores iniciales son referencias de 1 núcleo y 512 MiB, 75 % de advertencia, 90 % crítico y margen de 5 puntos. Son parámetros de laboratorio ajustables, no recomendaciones de producción.
+
+- Porcentaje = consumo × 100 / referencia. En Docker prevalece el límite efectivo de cada réplica cuando existe. La referencia en desarrollo no limita al proceso.
+- Valores absolutos usan núcleos y MiB. Al cambiar de unidad la pantalla convierte los valores usando la referencia del formulario. Comprueba los límites efectivos de Docker antes de guardar.
+- Una advertencia exige dos muestras consecutivas. Un valor igual al crítico cuenta como crítico. Para bajar de nivel debe pasar el margen de recuperación durante dos lecturas. La peor severidad entre réplicas determina el color del servicio. Una medición ausente se muestra en gris.
+- El controlador muestrea independientemente de la navegación. Las transiciones quedan registradas y aparecen en la campana con nivel, servicio, consumo, umbral y fecha de Ecuador. Los indicadores de flujo siguen siendo promedios de 30 segundos. La configuración queda bloqueada durante una ejecución y se registra su revisión.
+- Limpiar BDD también elimina avisos y estados de recursos. Conserva las versiones de reglas y las mediciones históricas. Si la condición continúa puede producir un nuevo aviso.
+
+Las donas muestran composición por origen, dispositivo, severidad, estado, privacidad y distribución espacial. Las series temporales se conservan para evolución. Los gráficos de Datos se calculan sobre los registros cargados y Zonas sobre todas las capturas del período.
+
+### Verificación
+
+Desde lab, ejecutar python -m unittest con el entorno del laboratorio y PostGIS. Para el ensayo aislado del frontend usar python check_views.py con Playwright y Chromium instalados. El ensayo utiliza respuestas simuladas, comprueba la navegación rápida, cambios de unidades, cancelación de limpieza y tres ciclos de refresco conservando el foco y el borrador.
+
+### Precisión y alertas · prueba del 7 de diciembre de 2026
+
+Gateway y Monitoreo inicializan a cero sus contadores de flujo y los exportan cada 2 segundos por defecto (OpenTelemetry:MetricsIntervalMs). Prometheus consulta el colector cada 3 segundos y calcula tasas sobre 30 segundos. CoreUI refresca la vista cada 15 segundos. Las tasas son promedios, no conteos de una ejecución. En la prueba local con servicios previamente iniciados hubo muestras positivas de publicación y persistencia a los 3 segundos de confirmar el inicio. Este tiempo depende del momento del muestreo y del arranque.
+
+El generador automático usa turnos de un segundo anclados al inicio, también para incrementos escalonados. Guarda planned y unsent, manteniendo el límite de cuatro solicitudes en vuelo. El experimento 70cc3a0e-ca3f-4520-b75f-83811a5435f7 produjo 120 de 120 eventos únicos con protección de nombres e IP, sin pendientes y p95 de 25 ms. La ejecución anterior produjo 118 de 120.
+
+Con un umbral de CPU temporal de 0,025 núcleos en Graficador, las consultas de lectura produjeron un aviso crítico a las 19:01:01 y una recuperación a las 19:01:46 tras retirar la carga. La regla permaneció fija hasta la recuperación. La simulación manual d08b3c28-d685-41d3-8959-69ad7b19d0a1 generó un evento ficticio sin HMAC con IP de documentación. Se verificaron los tres contadores y el aviso en la campana. Las reglas originales y ambos controles de protección quedaron restaurados.
+
+### Total del generador automático
+
+La vista calcula el objetivo antes de confirmar. Constante admite 1 a 100 eventos por segundo. Con 5 minutos y 100 eventos/s el objetivo es 30.000. Para una cantidad fija como 1.000, usar Cantidad en el generador manual. Escalonado suma los eventos de cada etapa y respeta el máximo y la duración parcial de la última etapa. Hasta detener solo estima el primer minuto. Las alertas de entrega no afectan al volumen. El panel separa el objetivo de los intentos, confirmaciones y escrituras reales.
+
+## Actualización del 7 de diciembre de 2026 · Historial y diagnóstico
+
+En **Datos → Limpiar BDD**, el administrador confirma los totales antes de borrar eventos y alertas. Si hay simulaciones activas, Kafka pendiente o cambios en los totales, se cancela. La misma transacción marca las pruebas terminadas con `lab.experiments.archived_at` y conserva sus resultados y `lab.samples`. El historial mantiene agregados y muestras. No recupera ubicaciones borradas. Una limpieza SQL manual fuera del controlador no activa este flujo.
+
+**Comparar → Mostrar → Historial** consulta `GET /history` y carga las muestras de la prueba elegida. Para comparar o exportar se necesitan dos ejecuciones finalizadas sin archivar. Los gráficos circulares se centran sobre sus leyendas y pasan de 124 a 186 px, ajustándose al ancho disponible.
+
+**Desarrollo** usa Auth (7100, JWT), Generador (7101), MensajesGateway (7102, HMAC configurable antes de Kafka), Monitoreo (7103, consumo y persistencia), Graficador (7104, consulta), CoreUI (7105, refresco cada 15 s) y laboratorio (7110, recursos, reglas e historial). Kafka (7411) transporta mobility.events.v1 con ZooKeeper y Kafka UI (7412). PostGIS (5435) guarda los eventos en tbj_observabilidad. Tras actualizar Python, reiniciar una vez el controlador visual y recompilar CoreUI. El arranque habitual de CoreUI reutiliza el controlador si ya está vivo.
+
+[Grafana local](http://localhost:7401/d/tbj-mobility-overview) muestra diez paneles. PostGIS alimenta mapa, alertas y cuatro series de laboratorio (CPU, RAM, p95 y alertas por muestra), incluidas pruebas archivadas dentro del período. Sin experimentos en ese intervalo pueden quedar vacías. Prometheus (7400) consulta el Collector cada 3 s. Muestra disponibilidad de objetivos y tasas de publicación, bytes y persistencia en ventanas de 30 s. El Collector recibe OTLP por 4317/4318, envía logs a Loki (7402) y trazas a Tempo (7403). En Grafana, Explorar permite consultar estas dos fuentes. La salud de Grafana por sí sola no confirma recepción de telemetría.

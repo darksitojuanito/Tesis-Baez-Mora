@@ -27,6 +27,7 @@ def initialize():
                 id uuid PRIMARY KEY, started timestamptz DEFAULT now(), ended timestamptz,
                 state text NOT NULL, profile jsonb NOT NULL, resources jsonb NOT NULL,
                 result jsonb NOT NULL DEFAULT '{}');
+            ALTER TABLE lab.experiments ADD COLUMN IF NOT EXISTS archived_at timestamptz;
             CREATE TABLE IF NOT EXISTS lab.samples(
                 id uuid REFERENCES lab.experiments, at timestamptz DEFAULT now(), sample jsonb NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_lab_samples ON lab.samples(id,at);
@@ -53,7 +54,7 @@ def delivery(run):
 def zones():
     with database() as db:
         return db.execute(
-            "SELECT id,name,ST_AsGeoJSON(boundary)::json boundary FROM lab.zones ORDER BY name"
+            "SELECT id,name,revision,ST_AsGeoJSON(boundary)::json boundary FROM lab.zones ORDER BY name"
         ).fetchall()
 
 
@@ -69,7 +70,7 @@ def zone_summary(hours):
         ).fetchall()
 
 
-def save_zone(identifier, name, coords):
+def save_zone(identifier, name, coords, operation, revision):
     import json
 
     if not name.strip() or len(name) > 80 or not 3 <= len(coords) <= 128:
@@ -80,14 +81,31 @@ def save_zone(identifier, name, coords):
         raise ValueError("Coordenadas inválidas.")
     polygon = json.dumps({"type": "Polygon", "coordinates": [coords + [coords[0]]]})
     with database() as db:
+        db.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (name.strip(),))
+        existing = db.execute(
+            "SELECT zone_id id,revision FROM lab.zone_operations WHERE operation=%s",
+            (operation,),
+        ).fetchone()
+        if existing:
+            return existing
+        current = db.execute(
+            "SELECT revision FROM lab.zones WHERE name=%s", (name.strip(),)
+        ).fetchone()
+        if revision != (current["revision"] if current else 0):
+            raise ValueError("La zona cambió. Actualiza y confirma la versión vigente.")
         result = db.execute(
             """WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(%s),4326) AS g)
-            INSERT INTO lab.zones SELECT %s,%s,g FROM p WHERE ST_IsValid(g) AND ST_Area(g)>0
-            ON CONFLICT(name) DO UPDATE SET boundary=excluded.boundary RETURNING id""",
+           INSERT INTO lab.zones(id,name,boundary) SELECT %s,%s,g FROM p WHERE ST_IsValid(g) AND ST_Area(g)>0
+           ON CONFLICT(name) DO UPDATE SET boundary=excluded.boundary,revision=lab.zones.revision+1 RETURNING id,revision""",
             (polygon, identifier, name.strip()),
         ).fetchone()
         if not result:
             raise ValueError("El polígono se cruza o tiene área cero.")
+        db.execute(
+            "INSERT INTO lab.zone_operations VALUES(%s,%s,%s)",
+            (operation, result["id"], result["revision"]),
+        )
+        return result
 
 
 def analyze(zone, hours):

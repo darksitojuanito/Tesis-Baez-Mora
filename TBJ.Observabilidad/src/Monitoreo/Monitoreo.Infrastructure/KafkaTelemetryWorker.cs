@@ -27,6 +27,7 @@ public sealed class KafkaTelemetryWorker(IConfiguration configuration, NpgsqlDat
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        Stored.Add(0, new KeyValuePair<string, object?>("topic", configuration["Kafka:Topic"] ?? "mobility.events.v1"));
         Volatile.Write(ref consumerRunning, 1);
         try
         {

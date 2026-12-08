@@ -1,5 +1,5 @@
-// Each animated edge represents an aggregate rate, never a tracked individual.
-export function network(host, flow) {
+// Arrows show direction. Only measured traffic uses teal.
+export function network(host, flow, states = {}, levels = {}) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   function shape(tag, attrs, text, parent = svg) {
     const node = document.createElementNS(svg.namespaceURI, tag);
@@ -85,15 +85,19 @@ export function network(host, flow) {
       "Emite los tokens de acceso. La línea indica una dependencia.",
     ],
   ];
-  svg.setAttribute("viewBox", "0 0 1226 257");
+  svg.setAttribute("viewBox", "0 0 1226 270");
   svg.setAttribute(
     "aria-label",
     "Recorrido de datos. Selecciona una etapa para ver su función.",
   );
   const info = document.createElement("p");
-  info.textContent = flow
-    ? "Promedio de los últimos 2 minutos · El movimiento representa tasas agregadas. Línea discontinua = sin medición directa."
-    : "Prometheus sin respuesta. Se muestra la arquitectura sin tráfico estimado.";
+  const arrows = [];
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  info.textContent =
+    "Las flechas indican dirección. " +
+    (flow
+      ? "Verde = tráfico medido en los últimos 30 segundos. Línea discontinua = sin medición directa."
+      : "Prometheus sin respuesta. Las rutas indican el recorrido previsto.");
   for (const [a, b, n] of [
     [0, 2, f.mobile],
     [1, 2, f.generator],
@@ -105,80 +109,90 @@ export function network(host, flow) {
     [8, 2, null],
   ]) {
     const [x, y] = nodes[a],
-      [xx, yy] = nodes[b],
-      mid = (x + xx) / 2;
-    const d =
-      "M" +
-      x +
-      " " +
-      y +
-      " C" +
-      mid +
-      " " +
-      y +
-      " " +
-      mid +
-      " " +
-      yy +
-      " " +
-      xx +
-      " " +
-      yy;
+      [xx, yy] = nodes[b];
+    // Travel only between card edges so arrows never disappear behind a node.
+    const vertical = x === xx;
+    const diagonal = !vertical && y !== yy;
+    const offset = diagonal ? Math.sign(yy - y) * 20 : 0;
+    const x1 = vertical ? x : x + 63,
+      x2 = vertical ? xx : xx - 63;
+    const y1 = vertical ? y + 28 : y + offset;
+    const y2 = vertical ? yy - 28 : yy - offset;
+    const mid = (x1 + x2) / 2;
+    const d = vertical
+      ? `M${x1} ${y1} V${y2}`
+      : `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`;
+    const active = n > 0;
     shape("path", {
       d,
       fill: "none",
-      stroke: n > 0 ? "#18867e" : "#a2b6c8",
-      "stroke-width": 2 + Math.min(7, Math.log1p(n || 0)),
+      stroke: active ? "#62c8b6" : "#a2b6c8",
+      "stroke-width": 2 + Math.min(5, Math.log1p(n || 0)),
       "stroke-dasharray": n == null ? "5 5" : "none",
     });
-    if (n > 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-      for (let j = 0; j < 4; j++) {
-        const dot = shape("circle", { r: 3.5, fill: "#073870" });
-        const dur = 3 / (1 + Math.log1p(n) / 3);
-        shape(
-          "animateMotion",
-          {
-            path: d,
-            dur: dur + "s",
-            begin: (-j * dur) / 4 + "s",
-            repeatCount: "indefinite",
-          },
-          null,
-          dot,
+    const duration = active
+      ? Math.max(0.85, 1.7 / (1 + Math.log1p(n) / 4))
+      : 2.2;
+    for (let j = 0; j < (reduced ? 1 : 2); j++) {
+      const arrow = shape("path", {
+        class: "flow-arrow",
+        d: "M-5 -5 L1 0 L-5 5",
+        stroke: active ? "#005a4c" : "#255e78",
+        fill: "none",
+        "stroke-width": 2.6,
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      });
+      if (reduced) {
+        const angle = (Math.atan2(2 * (y2 - y1), x2 - x1) * 180) / Math.PI;
+        arrow.setAttribute(
+          "transform",
+          `translate(${mid} ${(y1 + y2) / 2}) rotate(${angle})`,
         );
+      } else {
+        arrows.push((seconds) => {
+          const t = (seconds / duration + j / 2) % 1;
+          const u = 1 - t;
+          // Cubic curve with horizontal tangents at the card boundaries.
+          const px = u * u * u * x1 + 3 * u * t * mid + t * t * t * x2;
+          const py = vertical
+            ? y1 + t * (y2 - y1)
+            : y1 + t * t * (3 - 2 * t) * (y2 - y1);
+          const angle = vertical
+            ? 90
+            : (Math.atan2(4 * u * t * (y2 - y1), (u * u + t * t) * (x2 - x1)) *
+                180) /
+              Math.PI;
+          arrow.setAttribute(
+            "transform",
+            `translate(${px} ${py}) rotate(${angle})`,
+          );
+        });
       }
+    }
   }
-  for (const [a, b] of [
-    [0, 2],
-    [1, 2],
-    [2, 3],
-    [3, 4],
-    [4, 5],
-    [5, 6],
-    [6, 7],
-  ]) {
-    const [x, y] = nodes[a],
-      [xx, yy] = nodes[b];
-    shape("path", {
-      d: "M-5 -5 L1 0 L-5 5",
-      transform:
-        "translate(" +
-        (x + xx) / 2 +
-        " " +
-        (y + yy) / 2 +
-        ") rotate(" +
-        (Math.atan2(2 * (yy - y), xx - x) * 180) / Math.PI +
-        ")",
-      stroke: "#255e78",
-      "stroke-width": 2,
-      fill: "none",
-    });
-  }
+  const services = {
+    Auth: "auth-api",
+    Generador: "generador-api",
+    Gateway: "mensajesgateway-api",
+    Monitoreo: "monitoreo-api",
+    Graficador: "graficador-api",
+    CoreUI: "coreui",
+  };
+  const palette = {
+    normal: ["#e7f7ef", "#14794d"],
+    warning: ["#fff2dd", "#b65403"],
+    critical: ["#ffebeb", "#bc2424"],
+    unknown: ["#f1f5f9", "#66778a"],
+  };
   for (const [x, y, title, sub, hint] of nodes) {
+    const level = states[services[title]] || "unknown";
+    const [fill, stroke] = palette[level];
+    const label = levels[level] || "Sin medición";
     const g = shape("g", {
       tabindex: 0,
       role: "button",
-      "aria-label": title + " · " + sub,
+      "aria-label": title + " · " + label + " · " + sub,
       transform: "translate(" + x + " " + y + ")",
     });
     shape(
@@ -189,8 +203,9 @@ export function network(host, flow) {
         width: 126,
         height: 56,
         rx: 13,
-        fill: "#f1f7fc",
-        stroke: "#8daeca",
+        fill,
+        stroke,
+        "stroke-width": level === "critical" || level === "warning" ? 3 : 1,
       },
       null,
       g,
@@ -207,7 +222,25 @@ export function network(host, flow) {
       sub,
       g,
     );
-    g.onclick = () => (info.textContent = title + " · " + hint);
+    if (services[title]) {
+      shape(
+        "text",
+        {
+          y: 42,
+          "text-anchor": "middle",
+          "font-size": 12,
+          fill: stroke,
+          "font-weight": 700,
+        },
+        label,
+        g,
+      );
+    }
+    g.onclick = () => {
+      host.dataset.selected = title;
+      info.textContent = title + " · " + label + " · " + hint;
+    };
+    if (host.dataset.selected === title) g.onclick();
     g.onkeydown = (e) => {
       if (["Enter", " "].includes(e.key)) {
         e.preventDefault();
@@ -218,5 +251,20 @@ export function network(host, flow) {
   const wrap = document.createElement("div");
   wrap.className = "tbj-network";
   wrap.append(svg);
+  const scroll = host.firstChild?.scrollLeft || 0;
+  const focus = host.contains(document.activeElement)
+    ? document.activeElement.querySelector("text")?.textContent
+    : null;
   host.replaceChildren(wrap, info);
+  wrap.scrollLeft = scroll;
+  if (focus)
+    Array.from(svg.querySelectorAll("g"))
+      .find((g) => g.querySelector("text").textContent === focus)
+      ?.focus({ preventScroll: true });
+  function tick(ms) {
+    if (!svg.isConnected) return;
+    for (const move of arrows) move(ms / 1000);
+    requestAnimationFrame(tick);
+  }
+  if (arrows.length) tick(performance.now());
 }

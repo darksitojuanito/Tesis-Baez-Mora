@@ -20,7 +20,8 @@ def notices():
             AND (((first_name IS NOT NULL OR last_name IS NOT NULL) AND payload->>'NameProtected'='false')
               OR (ip_address IS NOT NULL AND payload->>'IpProtected'='false'))
             GROUP BY date_trunc('minute',inserted_at))
-          SELECT * FROM history WHERE at_time IS NOT NULL ORDER BY at_time DESC LIMIT 30""").fetchall()
+          SELECT * FROM (SELECT *,NULL::text AS level,NULL::text AS service FROM history WHERE at_time IS NOT NULL
+          UNION ALL SELECT id::text,stamp,mode || ' · ' || message,level,service FROM lab.resource_notices) n ORDER BY at_time DESC LIMIT 30""").fetchall()
 
 
 def combined(ids, hours):
@@ -36,7 +37,8 @@ def combined(ids, hours):
 
 def counts(db):
     return db.execute("""SELECT (SELECT count(*) FROM telemetry.mobility_events) events,
-        (SELECT count(*) FROM monitoring.alerts) alerts,
+        (SELECT count(*) FROM lab.experiments WHERE ended IS NOT NULL AND archived_at IS NULL) experiments,
+        ((SELECT count(*) FROM monitoring.alerts)+(SELECT count(*) FROM lab.resource_notices)) alerts,
         (SELECT max(inserted_at)::text FROM telemetry.mobility_events) latest""").fetchone()
 
 
@@ -46,7 +48,7 @@ def cleanup(expected):
     with database() as db:
         db.execute("SET LOCAL lock_timeout='3s'")
         db.execute("""LOCK TABLE lab.experiments, simulation.runs, telemetry.mobility_events,
-                   monitoring.alerts IN SHARE ROW EXCLUSIVE MODE""")
+                   monitoring.alerts,lab.resource_notices,lab.resource_state IN SHARE ROW EXCLUSIVE MODE""")
         if db.execute("""SELECT EXISTS(SELECT FROM lab.experiments WHERE ended IS NULL)
             OR EXISTS(SELECT FROM simulation.runs WHERE status IN ('pending','running')) busy""").fetchone()[
             "busy"
@@ -55,6 +57,9 @@ def cleanup(expected):
         current = counts(db)
         if current != expected:
             raise ValueError("Los datos cambiaron. Revisa de nuevo los totales.")
+        db.execute("UPDATE lab.experiments SET archived_at=now() WHERE ended IS NOT NULL AND archived_at IS NULL")
+        db.execute("DELETE FROM lab.resource_notices")
+        db.execute("DELETE FROM lab.resource_state")
         db.execute("DELETE FROM monitoring.alerts")
         db.execute("DELETE FROM telemetry.mobility_events")
         return current

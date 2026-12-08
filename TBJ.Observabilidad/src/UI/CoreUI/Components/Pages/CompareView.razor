@@ -1,0 +1,12 @@
+@page "/visualizacion/comparar"
+@inject SessionState Session
+<PageTitle>Comparar | TBJ</PageTitle>
+<div class="dashboard-header"><div><p class="eyebrow">TBJ · OBSERVABILIDAD</p><h1>Comparar</h1></div></div>
+@if (Session.AccessToken is null)
+{
+    <a class="button button-primary" href="/login">Inicia sesión para continuar</a>
+}
+else
+{
+    <LabPanel View="Comparar" />
+}

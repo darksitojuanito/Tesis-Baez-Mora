@@ -1,4 +1,5 @@
 @page "/"
+@implements IDisposable
 @inject IHttpClientFactory Clients
 @inject IConfiguration Config
 @inject SessionState Session
@@ -9,6 +10,7 @@
     <div><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>Observabilidad de movilidad</h1><p>Estado de servicios y acceso a las herramientas.</p></div>
     <a class="button button-primary" href="@Config["ApiUrls:Grafana"]" target="_blank" rel="noreferrer">Abrir Grafana ↗</a>
 </div>
+<LabPanel View="Inicio" ReadLocal="Load" />
 <section class="dashboard-grid service-grid">
     @foreach (var service in services)
     {
@@ -22,7 +24,7 @@
 
 @code {
     private readonly List<ServiceStatus> services = [];
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         if (Session.AccessToken is null)
         {
@@ -30,11 +32,20 @@
             return;
         }
 
+    }
+    private readonly CancellationTokenSource lifetime = new();
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+    private async Task<string> Load()
+    {
+        var next = new List<ServiceStatus>();
         foreach (var api in new[] { ("Auth", "Auth"), ("Generador", "Generador"), ("Gateway", "MensajesGateway"), ("Monitoreo", "Monitoreo"), ("Graficador", "Graficador") })
         {
-            try { using var response = await Clients.CreateClient(api.Item1).GetAsync("/health"); services.Add(new(api.Item2, response.IsSuccessStatusCode ? "Operativo" : "Con error", response.IsSuccessStatusCode ? "API responde" : $"HTTP {(int)response.StatusCode}", response.IsSuccessStatusCode ? "healthy" : "unhealthy")); }
-            catch { services.Add(new(api.Item2, "Sin conexión", "No se pudo consultar /health", "unhealthy")); }
+            try { using var response = await Clients.CreateClient(api.Item1).GetAsync("/health", lifetime.Token); next.Add(new(api.Item2, response.IsSuccessStatusCode ? "Operativo" : "Con error", response.IsSuccessStatusCode ? "API responde" : $"HTTP {(int)response.StatusCode}", response.IsSuccessStatusCode ? "healthy" : "unhealthy")); }
+            catch { next.Add(new(api.Item2, "Sin conexión", "No se pudo consultar /health", "unhealthy")); }
         }
+        services.Clear(); services.AddRange(next);
+        await InvokeAsync(StateHasChanged);
+        return $"{services.Count} servicios consultados";
     }
     private sealed record ServiceStatus(string Name, string Status, string Detail, string CssClass);
 }

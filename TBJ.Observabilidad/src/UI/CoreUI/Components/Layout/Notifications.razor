@@ -17,13 +17,13 @@
             else if (items.Length == 0) { <p>Sin avisos recientes.</p> }
             @foreach (var item in items)
             {
-                <p>@item.message <small>@item.Time.ToOffset(TimeSpan.FromHours(-5)).ToString("dd/MM HH:mm:ss") · Ecuador</small></p>
+                <p class="alarm-@item.level">@item.message @if (item.service is not null) { <a href="/visualizacion/recursos" @onclick="Toggle">Ver recursos</a> } <small>@item.Time.ToOffset(TimeSpan.FromHours(-5)).ToString("dd/MM HH:mm:ss") · Ecuador</small></p>
             }
         </aside>
     }
 </div>
 @code {
-    private record Notice(string key, string at_time, string message)
+    private record Notice(string key, string at_time, string message, string? level, string? service)
     {
         public DateTimeOffset Time => DateTimeOffset.Parse(at_time, System.Globalization.CultureInfo.InvariantCulture);
     }

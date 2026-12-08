@@ -1,0 +1,12 @@
+@page "/configuracion/alertas"
+@inject SessionState Session
+<PageTitle>Configuración de alertas | TBJ</PageTitle>
+<div class="dashboard-header"><div><p class="eyebrow">TBJ · OBSERVABILIDAD</p><h1>Configuración de alertas</h1></div></div>
+@if (Session.AccessToken is null)
+{
+    <a class="button button-primary" href="/login">Inicia sesión para continuar</a>
+}
+else
+{
+    <LabPanel View="Alertas" />
+}

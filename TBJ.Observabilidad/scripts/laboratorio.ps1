@@ -7,6 +7,12 @@ Set-Location $root
 $venv = Join-Path $env:LOCALAPPDATA 'TBJ-Laboratorio/venv'
 $python = Join-Path $venv 'Scripts/python.exe'
 if ($Auto) {
+    $guard = [System.Threading.Mutex]::new($false, 'Local\TBJLabStartup')
+    try { $acquired = $guard.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $acquired = $true }
+    if (!$acquired) { $guard.Dispose(); return }
+}
+try {
+if ($Auto) {
     & "$PSScriptRoot/iniciar-entorno.ps1" -SkipDatabaseScripts
 }
 if (Get-NetTCPConnection -LocalPort 7110 -State Listen -ErrorAction SilentlyContinue) {
@@ -49,3 +55,6 @@ if ($Auto) {
     throw "Tiempo agotado. Consulta $dir/error.log"
 }
 & $python lab/server.py
+} finally {
+    if ($Auto) { $guard.ReleaseMutex(); $guard.Dispose() }
+}

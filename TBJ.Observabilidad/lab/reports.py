@@ -14,7 +14,7 @@ def compare(ids, fmt):
     with database() as db:
         runs = [
             db.execute(
-                "SELECT * FROM lab.experiments WHERE id=%s AND ended IS NOT NULL",
+                "SELECT * FROM lab.experiments WHERE id=%s AND ended IS NOT NULL AND archived_at IS NULL",
                 (key,),
             ).fetchone()
             for key in ids

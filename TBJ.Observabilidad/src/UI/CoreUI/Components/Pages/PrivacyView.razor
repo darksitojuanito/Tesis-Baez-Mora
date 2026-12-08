@@ -1,0 +1,12 @@
+@page "/visualizacion/privacidad"
+@inject SessionState Session
+<PageTitle>Privacidad | TBJ</PageTitle>
+<div class="dashboard-header"><div><p class="eyebrow">TBJ · OBSERVABILIDAD</p><h1>Privacidad</h1></div></div>
+@if (Session.AccessToken is null)
+{
+    <a class="button button-primary" href="/login">Inicia sesión para continuar</a>
+}
+else
+{
+    <LabPanel View="Privacidad" />
+}

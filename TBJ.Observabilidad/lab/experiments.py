@@ -8,7 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 from psycopg.types.json import Jsonb
 
-from resources import LAB, lag, snapshot, usage
+import health_rules
+from resources import LAB, lag, snapshot
 from storage import database, delivery
 
 BASE = 7210 if LAB else 7100
@@ -23,25 +24,29 @@ def endpoint(offset, path):
 
 def start(profile, token):
     global active
-    for field, default, maximum in (
-        ("rate", 5, 100),
-        ("step", 5, 100),
-        ("stage", 15, 300),
-        ("ceiling", 50, 100),
+    if profile.get("mode") not in ("constant", "stepped"):
+        raise ValueError("Selecciona Constante o Escalonado.")
+    if type(profile.get("minutes")) is not int or profile["minutes"] not in (0, 1, 5):
+        raise ValueError("Selecciona 1 minuto, 5 minutos o Hasta detener.")
+    for field, label, default, maximum in (
+        ("rate", "Eventos por segundo", 5, 100),
+        ("step", "Aumento por etapa", 5, 100),
+        ("stage", "Duración de etapa en segundos", 15, 300),
+        ("ceiling", "Máximo por segundo", 50, 100),
     ):
+        if field != "rate" and profile["mode"] == "constant":
+            profile.pop(field, None)
+            continue
         value = profile.setdefault(field, default)
-        if type(value) != int or not 1 <= value <= maximum:
-            raise ValueError("Revisa tasa, incremento, máximo y duración de etapa.")
-    if profile.get("mode") not in ("constant", "stepped") or profile.get(
-        "minutes"
-    ) not in (0, 1, 5):
-        raise ValueError("Duración o modalidad inválida.")
+        if type(value) is not int or not 1 <= value <= maximum:
+            raise ValueError(f"{label}: escribe un entero entre 1 y {maximum}.")
     if profile["mode"] == "stepped" and profile["ceiling"] < profile["rate"]:
-        raise ValueError("El máximo es menor que la tasa inicial.")
+        raise ValueError(f"El máximo debe ser al menos {profile['rate']} eventos/s.")
     with lock:
         if active:
             raise ValueError("Ya hay una ejecución abierta.")
         profile["environment"] = "Docker" if LAB else "Visual Studio"
+        profile["rulesRevision"] = health_rules.policy(health_rules.MODE)["revision"]
         config = snapshot()
         if LAB:
             for port in range(5):
@@ -120,18 +125,11 @@ def sample(run, config, attempted, accepted, failed, target):
         usage=[],
         alerts=[],
     )
-    if LAB or config:
-        try:
-            report["usage"] = usage(config)
-        except (
-            RuntimeError,
-            OSError,
-            subprocess.SubprocessError,
-            ValueError,
-            KeyError,
-            AttributeError,
-        ):
-            report["resourceError"] = "Muestra de recursos no disponible"
+    metrics = health_rules.latest(health_rules.MODE)
+    report["usage"] = metrics["rows"]
+    report["measuredAt"] = metrics["at"]
+    if not report["usage"]:
+        report["resourceError"] = "Muestra de recursos no disponible"
     try:
         report["lag"], report["consumers"] = lag()
     except (
@@ -146,6 +144,15 @@ def sample(run, config, attempted, accepted, failed, target):
     return report
 
 
+def planned_rate(profile, second):
+    if profile["mode"] == "constant":
+        return profile["rate"]
+    return min(
+        profile["ceiling"],
+        profile["rate"] + second // profile["stage"] * profile["step"],
+    )
+
+
 def execute(run, p, config, token):
     global active
     started = time.monotonic()
@@ -157,15 +164,12 @@ def execute(run, p, config, token):
 
     def persist(report):
         conditions = {}
-        for u in report["usage"]:
-            for k, used, limit in (
-                ("CPU", "cpuUsed", "cpu"),
-                ("RAM", "ramUsed", "ram"),
-            ):
-                if u[limit]:
-                    conditions[f"{k} · {u['service']} · {u['instance']}"] = 100 * u[
-                        used
-                    ] / u[limit] >= thresholds.get("resource", 85)
+        resource_alerts = {
+            f"{u['service']} · {u['instance']} · {k.upper()} · {level}"
+            for u in report["usage"]
+            for k, level in u["levels"].items()
+            if level != "normal"
+        }
         if report.get("lag") is not None:
             conditions["Pendientes en Kafka"] = report["lag"] >= thresholds.get(
                 "lag", 100
@@ -178,7 +182,7 @@ def execute(run, p, config, token):
                 open_alerts.add(name)
             if not on:
                 open_alerts.discard(name)
-        report["alerts"] = sorted(open_alerts)
+        report["alerts"] = sorted(open_alerts | resource_alerts)
         report["elapsed"] = round(time.monotonic() - started, 1)
         with database() as db:
             db.execute(
@@ -205,27 +209,27 @@ def execute(run, p, config, token):
             ThreadPoolExecutor(max_workers=1) as observer,
         ):
             measurement = None
-            next_sample = next_send = started
+            next_sample = started
+            slot = 0
+            duration = p["minutes"] * 60
             while not stop.is_set():
                 now = time.monotonic()
                 elapsed = now - started
-                if p["minutes"] and elapsed >= p["minutes"] * 60:
-                    break
-                rate = (
-                    p["rate"]
-                    if p["mode"] == "constant"
-                    else min(
-                        p["ceiling"], p["rate"] + int(elapsed // p["stage"]) * p["step"]
-                    )
-                )
                 done = {f for f in pending if f.done()}
                 collect(done)
                 pending -= done
-                if now >= next_send:
-                    if len(pending) < 4:
-                        pending.add(sends.submit(batch, run, rate, p, token))
-                        attempted += rate
-                    next_send = now + 1
+                # Anchor deadlines to the start. A late wake-up cannot shift later batches.
+                due = int(elapsed) + 1
+                if duration:
+                    due = min(due, duration)
+                while slot < due and len(pending) < 4 and not stop.is_set():
+                    rate = planned_rate(p, slot)
+                    pending.add(sends.submit(batch, run, rate, p, token))
+                    attempted += rate
+                    slot += 1
+                if duration and elapsed >= duration:
+                    break
+                rate = planned_rate(p, int(elapsed))
                 if measurement and measurement.done():
                     persist(measurement.result())
                     measurement = None
@@ -233,8 +237,9 @@ def execute(run, p, config, token):
                     measurement = observer.submit(
                         sample, run, config, attempted, accepted, failed, rate
                     )
-                    next_sample = now + 15
-                stop.wait(0.05)
+                    next_sample = started + (int(elapsed // 15) + 1) * 15
+                delay = started + slot - time.monotonic()
+                stop.wait(min(0.05, delay) if delay > 0 else 0.01)
             with database() as db:
                 db.execute(
                     "UPDATE lab.experiments SET state='Cerrando' WHERE id=%s", (run,)
@@ -247,6 +252,12 @@ def execute(run, p, config, token):
         while time.monotonic() < deadline and delivery(run)["stored"] < accepted:
             time.sleep(0.5)
         final = sample(run, config, attempted, accepted, failed, 0)
+        final["planned"] = (
+            sum(planned_rate(p, i) for i in range(duration))
+            if duration and not stop.is_set()
+            else attempted
+        )
+        final["unsent"] = final["planned"] - attempted
         final["actualRate"] = round(attempted / max(sending_seconds, 0.001), 2)
         with database() as db:
             final["concurrentMobile"] = db.execute(
@@ -258,7 +269,8 @@ def execute(run, p, config, token):
         persist(final)
         state = (
             "Completa"
-            if final["stored"] == accepted == attempted and not failed
+            if final["stored"] == accepted == attempted == final["planned"]
+            and not failed
             else "Parcial"
         )
     finally:

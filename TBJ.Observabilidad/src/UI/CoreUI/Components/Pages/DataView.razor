@@ -1,0 +1,161 @@
+@page "/visualizacion/datos"
+@implements IDisposable
+@inject IHttpClientFactory Clients
+@inject IConfiguration Config
+@inject SessionState Session
+<PageTitle>Datos | TBJ</PageTitle>
+<div class="dashboard-header"><div><p class="eyebrow">MOVILIDAD Y TELEMETRÍA</p><h1>Datos</h1><p>Eventos persistidos y alertas recientes de movilidad.</p></div></div>
+@if (Session.AccessToken is null)
+{
+    <section class="panel auth-notice">
+        <span class="notice-icon">i</span>
+        <div><strong>Inicia sesión para consultar los datos.</strong><p>El login está en una pantalla independiente.</p></div>
+        <a class="button button-outline" href="/login">Ir al login</a>
+    </section>
+}
+else
+{
+    <LabPanel View="Datos" ReadLocal="LoadData" />
+<section class="panel view-toolbar">
+    <label for="viewMode">Contenido</label>
+    <select id="viewMode" @bind="viewMode">
+        <option value="both">Mapa y tabla</option>
+        <option value="map">Mapa</option>
+        <option value="table">Tabla</option>
+    </select><span>@events.Count eventos cargados</span>
+</section>
+    @if (!string.IsNullOrWhiteSpace(message))
+    {
+        <div class="inline-error" role="alert">@message</div>
+    }
+    <Distribution Title="Dispositivos · eventos cargados" Values="@(events.GroupBy(e => e.DeviceType ?? "Sin dato").ToDictionary(g => g.Key,g => g.Count()))" />
+    <Distribution Title="Severidad · alertas cargadas" Values="@(alerts.GroupBy(a => a.Severity).ToDictionary(g => g.Key,g => g.Count()))" />
+        @if (viewMode is "map" or "both")
+        {
+            <section class="panel map-panel">
+                <div class="section-heading"><div><p class="eyebrow">POSTGIS · POSICIONES PERSISTIDAS</p><h2>Ubicaciones recientes</h2></div><span class="panel-count">@events.Count puntos</span></div>
+                @if (events.Count > 0)
+                {
+                    <div class="geo-map" role="img" aria-label="Vista esquemática de ubicaciones GPS recientes">
+                        <span class="map-label map-north">NORTE</span><span class="map-label map-centre">CENTRO</span><span class="map-label map-south">SUR</span>
+                        @foreach (var point in events) { <span class="map-point" title="@point.DeviceId · @SourceLabel(point.Source)" style="@PointStyle(point)"></span> }
+                    </div>
+                    <p class="map-caption">Cada punto corresponde a latitud y longitud guardadas en PostGIS. Es una vista esquemática; Grafana Geomap ofrece cartografía.</p>
+                }
+                else { <div class="empty-state">Aún no hay eventos geográficos guardados. Envía o genera datos para verlos aquí.</div> }
+            </section>
+        }
+        @if (viewMode is "table" or "both")
+        {
+            <section class="panel table-panel">
+                <div class="section-heading"><div><p class="eyebrow">POSTGIS · EVENTOS PERSISTIDOS</p><h2>Registros de movilidad</h2></div><span class="panel-count">@events.Count registros</span></div>
+                @if (events.Count > 0)
+                {
+                    <div class="data-table-scroll">
+                        <table class="data-table events-table">
+                            <thead><tr><th>Dispositivo</th><th>Fuente</th><th>Tipo</th><th>Nombre</th><th>Apellido</th><th>IP</th><th>Coordenadas</th><th>Velocidad</th><th>Zona</th><th>Fecha · Ecuador (UTC−5)</th></tr></thead>
+                            <tbody>
+                                @foreach (var item in CurrentPageEvents)
+                                {
+                                    <tr>
+                                        <td><span class="cell-primary">@item.DeviceId</span></td>
+                                        <td><span class="device-badge">@SourceLabel(item.Source)</span></td>
+                                        <td><span class="device-badge">@item.DeviceType</span></td>
+                                        <td><span class="hash-value" title="@item.FirstName">@Abbreviate(item.FirstName)</span></td>
+                                        <td><span class="hash-value" title="@item.LastName">@Abbreviate(item.LastName)</span></td>
+                                        <td><span class="hash-value" title="@item.IpAddress">@Abbreviate(item.IpAddress)</span></td>
+                                        <td>@item.Latitude.ToString("F4"), @item.Longitude.ToString("F4")</td>
+                                        <td>@item.SpeedKph.ToString("F1") km/h</td>
+                                        <td>@item.Zone</td>
+                                        <td>@ToEcuadorTime(item.OccurredAt).ToString("yyyy-MM-dd HH:mm")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="table-pagination"><span>Mostrando @PageStart–@PageEnd de @events.Count</span><div><button class="button button-outline button-small" @onclick="PreviousPage" disabled="@(currentPage <= 1)">Anterior</button><span class="page-indicator">Página @currentPage de @TotalPages</span><button class="button button-outline button-small" @onclick="NextPage" disabled="@(currentPage >= TotalPages)">Siguiente</button></div></div>
+                    <p class="table-note">La fuente indica si el evento llegó desde la app móvil o el generador. Los hashes se abrevian; si se desactivó la anonimización, se muestra el valor original.</p>
+                }
+                else { <div class="empty-state">Aún no hay registros guardados. Envía o genera datos para llenar esta tabla.</div> }
+            </section>
+        }
+        <section class="panel alert-panel">
+            <div class="section-heading"><div><p class="eyebrow">MONITOREO · REGLAS DE ALERTA</p><h2>Alertas recientes</h2></div><span class="panel-count">@alerts.Count cargadas</span></div>
+            <p class="operations-intro">Monitoreo genera alertas cuando detecta que la velocidad supera los umbrales configurados.</p>
+            @if (alerts.Count == 0) { <div class="empty-state compact">No hay alertas recientes.</div> }
+            else
+            {
+                <div class="data-table-scroll alert-table-scroll">
+                    <table class="data-table alert-table">
+                        <thead><tr><th>Severidad</th><th>Alerta</th><th>Zona</th><th>Fecha · Ecuador (UTC−5)</th><th>Estado</th></tr></thead>
+                        <tbody>@foreach (var alert in alerts.Take(10)) { <tr><td><span class="badge @alert.Severity">@alert.Severity</span></td><td>@alert.Message</td><td>@alert.Zone</td><td>@ToEcuadorTime(alert.OccurredAt).ToString("yyyy-MM-dd HH:mm")</td><td><span class="state-pill @(alert.AcknowledgedAt is null ? "state-open" : "state-closed")">@(alert.AcknowledgedAt is null ? "Abierta" : "Reconocida")</span></td></tr> }</tbody>
+                    </table>
+                </div>
+            }
+        </section>
+ }
+@code {
+    private const int PageSize = 25;
+    private static readonly TimeSpan EcuadorOffset = TimeSpan.FromHours(-5);
+
+
+
+    private string? message;
+    private string viewMode = "both";
+    private int currentPage = 1;
+    private List<GeoEvent> events = [];
+    private List<Alert> alerts = [];
+    private readonly CancellationTokenSource lifetime = new();
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(events.Count / (double)PageSize));
+    private int PageStart => events.Count == 0 ? 0 : (currentPage - 1) * PageSize + 1;
+    private int PageEnd => Math.Min(currentPage * PageSize, events.Count);
+    private IEnumerable<GeoEvent> CurrentPageEvents => events.Skip((currentPage - 1) * PageSize).Take(PageSize);
+
+    private async Task<string> LoadData()
+    {
+        await RefreshEventsAndAlerts();
+        await InvokeAsync(StateHasChanged);
+        return message ?? $"{events.Count} eventos y {alerts.Count} alertas cargados";
+    }
+    private async Task RefreshEventsAndAlerts()
+    {
+        if (Session.AccessToken is null) return;
+
+        message = null;
+        try
+        {
+            events = await Authorized("Graficador").GetFromJsonAsync<List<GeoEvent>>("/api/geo/events?limit=500", lifetime.Token) ?? [];
+
+            currentPage = Math.Clamp(currentPage, 1, TotalPages);
+        }
+        catch (HttpRequestException) { message = "Graficador no respondió. Se conserva la última consulta."; }
+        catch (TaskCanceledException) { message = "La consulta de eventos excedió el tiempo de espera."; }
+        try { alerts = await Authorized("Monitoreo").GetFromJsonAsync<List<Alert>>("/api/alerts?limit=100", lifetime.Token) ?? []; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { message += " Alertas sin actualizar."; }
+
+    }
+
+    private void PreviousPage() { if (currentPage > 1) currentPage--; }
+    private void NextPage() { if (currentPage < TotalPages) currentPage++; }
+    private HttpClient Authorized(string name)
+    {
+        var client = Clients.CreateClient(name);
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", Session.AccessToken);
+        return client;
+    }
+    private static DateTimeOffset ToEcuadorTime(DateTimeOffset value) => value.ToOffset(EcuadorOffset);
+    private static string SourceLabel(string? source) => source?.ToLowerInvariant() switch { "mobile" => "Móvil", "generator" => "Generador", _ => source ?? "Desconocida" };
+    private static string Abbreviate(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value.Length > 14 ? $"{value[..12]}…" : value;
+    private static string PointStyle(GeoEvent point)
+    {
+        var left = Math.Clamp((point.Longitude + 78.60) / .20 * 100, 2, 98);
+        var top = Math.Clamp((-.10 - point.Latitude) / .20 * 100, 2, 98);
+        return FormattableString.Invariant($"left:{left:F2}%;top:{top:F2}%");
+    }
+
+    private sealed record GeoEvent(Guid EventId, string DeviceId, string RouteId, DateTimeOffset OccurredAt, double Latitude, double Longitude,
+        double SpeedKph, string Zone, string? FirstName, string? LastName, string? IpAddress, string? DeviceType, string Source);
+    private sealed record Alert(Guid AlertId, string Severity, string Code, string Message, string? Zone, DateTimeOffset OccurredAt,
+        DateTimeOffset? AcknowledgedAt, string? AcknowledgedBy);
+}

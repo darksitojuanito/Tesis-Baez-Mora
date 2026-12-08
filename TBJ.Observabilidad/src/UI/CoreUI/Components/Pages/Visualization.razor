@@ -88,6 +88,7 @@ else
     private async Task<string> LoadStatus()
     {
         await RefreshOperationalStatus();
+        if (lifetime.IsCancellationRequested) return "";
         await InvokeAsync(StateHasChanged);
         return incomplete ? "Lectura parcial · se mantienen las métricas anteriores disponibles" : "Estado de seis servicios actualizado";
     }
@@ -99,6 +100,8 @@ else
     private async Task RefreshOperationalStatus()
     {
         if (Session.AccessToken is null) return;
+        if (lifetime.IsCancellationRequested) return;
+        var token = lifetime.Token;
         statusBusy = true;
         var apis = new[]
         {
@@ -116,15 +119,17 @@ else
                 if (api.Item1 == "CoreUI") return new ServiceStatus(api.Item2, "Operativo", api.Item3, "healthy");
                 try
                 {
-                    using var response = await Clients.CreateClient(api.Item1).GetAsync("/health", lifetime.Token);
+                    using var response = await Clients.CreateClient(api.Item1).GetAsync("/health", token);
                     var healthy = response.IsSuccessStatusCode;
                     return new ServiceStatus(api.Item2, healthy ? "Operativo" : "Con error", healthy ? api.Item3 : $"HTTP {(int)response.StatusCode} · {api.Item3}", healthy ? "healthy" : "unhealthy");
                 }
                 catch { return new ServiceStatus(api.Item2, "Sin conexión", api.Item3, "unhealthy"); }
             }))).ToList();
-            var gatewayTask = TryGetStatus<IngestionStatus>("Gateway", "/api/operations/ingestion");
-            var monitoringTask = TryGetStatus<PersistenceStatus>("Monitoreo", "/api/operations/persistence");
+            if (token.IsCancellationRequested) return;
+            var gatewayTask = TryGetStatus<IngestionStatus>("Gateway", "/api/operations/ingestion", token);
+            var monitoringTask = TryGetStatus<PersistenceStatus>("Monitoreo", "/api/operations/persistence", token);
             await Task.WhenAll(gatewayTask, monitoringTask);
+            if (token.IsCancellationRequested) return;
             incomplete = gatewayTask.Result is null || monitoringTask.Result is null;
             ingestion = gatewayTask.Result ?? ingestion;
             persistence = monitoringTask.Result ?? persistence;
@@ -132,9 +137,9 @@ else
         finally { statusBusy = false; }
     }
 
-    private async Task<T?> TryGetStatus<T>(string clientName, string path) where T : class
+    private async Task<T?> TryGetStatus<T>(string clientName, string path, CancellationToken token) where T : class
     {
-        try { return await Authorized(clientName).GetFromJsonAsync<T>(path, lifetime.Token); }
+        try { return await Authorized(clientName).GetFromJsonAsync<T>(path, token); }
         catch { return null; }
     }
 

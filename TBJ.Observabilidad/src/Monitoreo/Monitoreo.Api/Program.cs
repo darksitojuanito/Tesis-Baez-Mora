@@ -53,19 +53,28 @@ app.MapGet("/api/operations/persistence", async (NpgsqlDataSource dataSource, Ka
 {
     try
     {
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var totalsCommand = new NpgsqlCommand("SELECT count(*)::bigint, max(inserted_at) FROM telemetry.mobility_events", connection);
-        await using var totalsReader = await totalsCommand.ExecuteReaderAsync(cancellationToken);
-        await totalsReader.ReadAsync(cancellationToken);
-        var persistedCountTotal = totalsReader.GetInt64(0);
-        DateTimeOffset? lastPersistedAtUtc = totalsReader.IsDBNull(1) ? null : totalsReader.GetFieldValue<DateTimeOffset>(1);
-        await totalsReader.CloseAsync();
+        if (cancellationToken.IsCancellationRequested)
+            return (IResult)Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
 
+        // One snapshot for both the overall totals and the per-source breakdown.
+        await using var command = dataSource.CreateCommand("""
+            SELECT source, count(*), max(inserted_at)
+            FROM telemetry.mobility_events
+            GROUP BY source ORDER BY source
+            """);
+        long persistedCountTotal = 0;
+        DateTimeOffset? lastPersistedAtUtc = null;
         var bySource = new List<object>();
-        await using var sourceCommand = new NpgsqlCommand("SELECT source, count(*)::bigint, max(inserted_at) FROM telemetry.mobility_events GROUP BY source ORDER BY source", connection);
-        await using var sourceReader = await sourceCommand.ExecuteReaderAsync(cancellationToken);
-        while (await sourceReader.ReadAsync(cancellationToken))
-            bySource.Add(new { source = sourceReader.GetString(0), persistedCount = sourceReader.GetInt64(1), lastPersistedAtUtc = sourceReader.GetFieldValue<DateTimeOffset>(2) });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var count = reader.GetInt64(1);
+            var latest = reader.GetFieldValue<DateTimeOffset>(2);
+            persistedCountTotal += count;
+            if (lastPersistedAtUtc is null || latest > lastPersistedAtUtc)
+                lastPersistedAtUtc = latest;
+            bySource.Add(new { source = reader.GetString(0), persistedCount = count, lastPersistedAtUtc = latest });
+        }
 
         return (IResult)Results.Ok(new
         {
@@ -79,8 +88,13 @@ app.MapGet("/api/operations/persistence", async (NpgsqlDataSource dataSource, Ka
             bySource
         });
     }
-    catch (NpgsqlException)
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
+        return (IResult)Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+    }
+    catch (NpgsqlException ex)
+    {
+        app.Logger.LogWarning(ex, "No se pudieron consultar las estadísticas de persistencia");
         return (IResult)Results.Ok(new
         {
             worker.ConsumerRunning,
